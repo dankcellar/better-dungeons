@@ -6,10 +6,6 @@
 const aStar = {};
 export default aStar;
 
-// Node states
-const CLOSED = 0;
-const OPEN = 1;
-
 // Movement costs
 const STRAIGHT_COST = 1.0;
 const DIAGONAL_COST = 1.4142135623730951; // sqrt(2) for accurate diagonal distance
@@ -28,13 +24,19 @@ const DIRS = [
   "BOTTOM_RIGHT",
 ];
 
-// Binary min-heap with decrease-key support
-class MinHeap {
+// Binary min-heap of node indexes, ordered by an external f-score array.
+// The sift logic (strict "<" comparisons, siftUp then siftDown on update)
+// is identical to the original object-based heap, so pop order and
+// tie-breaking are unchanged.
+class IndexMinHeap {
   /**
-   * Initializes a new, empty binary min-heap.
+   * @param {Float64Array} f - f-score per node index.
+   * @param {Int32Array} heapIndex - Heap position per node index (-1 when absent).
    */
-  constructor() {
+  constructor(f, heapIndex) {
     this._heap = [];
+    this._f = f;
+    this._pos = heapIndex;
   }
 
   /**
@@ -46,29 +48,30 @@ class MinHeap {
   }
 
   /**
-   * Pushes a new node onto the heap.
-   * @param {Object} node - The node to add to the heap.
+   * Pushes a node index onto the heap.
+   * @param {number} node - Node index.
    */
   push(node) {
-    node.heapIndex = this._heap.length;
+    const idx = this._heap.length;
+    this._pos[node] = idx;
     this._heap.push(node);
-    this._siftUp(node.heapIndex);
+    this._siftUp(idx);
   }
 
   /**
-   * Pops and returns the node with the lowest cost.
-   * @returns {Object|undefined} The node with the lowest cost, or undefined if empty.
+   * Pops and returns the node index with the lowest f-score.
+   * @returns {number} Node index, or -1 if empty.
    */
   pop() {
     const heap = this._heap;
-    if (heap.length === 0) return undefined;
+    if (heap.length === 0) return -1;
 
     const top = heap[0];
     const last = heap.pop();
 
     if (heap.length > 0) {
       heap[0] = last;
-      last.heapIndex = 0;
+      this._pos[last] = 0;
       this._siftDown(0);
     }
 
@@ -76,41 +79,34 @@ class MinHeap {
   }
 
   /**
-   * Updates a node's position in the heap after its cost changes.
-   * @param {Object} node - The node to update.
+   * Restores heap order for a node whose f-score changed.
+   * @param {number} node - Node index.
    */
   updateItem(node) {
-    const idx = node.heapIndex;
-    if (idx === null || idx === undefined || idx === -1) return;
+    const idx = this._pos[node];
+    if (idx === -1) return;
     this._siftUp(idx);
     this._siftDown(idx);
   }
 
   /**
-   * Swaps two nodes in the heap.
-   * @param {number} i - First index.
-   * @param {number} j - Second index.
-   */
-  _swap(i, j) {
-    const heap = this._heap;
-    const tmp = heap[i];
-    heap[i] = heap[j];
-    heap[j] = tmp;
-    heap[i].heapIndex = i;
-    heap[j].heapIndex = j;
-  }
-
-  /**
-   * Sifts a node up the heap to restore the heap property.
-   * @param {number} idx - The index of the node to sift up.
+   * Sifts a heap slot up to restore the heap property.
+   * @param {number} idx - Heap position.
    */
   _siftUp(idx) {
     const heap = this._heap;
+    const f = this._f;
+    const pos = this._pos;
 
     while (idx > 0) {
       const parentIdx = (idx - 1) >> 1;
-      if (heap[idx].f < heap[parentIdx].f) {
-        this._swap(idx, parentIdx);
+      const node = heap[idx];
+      const parent = heap[parentIdx];
+      if (f[node] < f[parent]) {
+        heap[idx] = parent;
+        heap[parentIdx] = node;
+        pos[parent] = idx;
+        pos[node] = parentIdx;
         idx = parentIdx;
       } else {
         break;
@@ -119,11 +115,13 @@ class MinHeap {
   }
 
   /**
-   * Sifts a node down the heap to restore the heap property.
-   * @param {number} idx - The index of the node to sift down.
+   * Sifts a heap slot down to restore the heap property.
+   * @param {number} idx - Heap position.
    */
   _siftDown(idx) {
     const heap = this._heap;
+    const f = this._f;
+    const pos = this._pos;
     const len = heap.length;
 
     while (true) {
@@ -131,15 +129,20 @@ class MinHeap {
       const rightIdx = leftIdx + 1;
       let minIdx = idx;
 
-      if (leftIdx < len && heap[leftIdx].f < heap[minIdx].f) {
+      if (leftIdx < len && f[heap[leftIdx]] < f[heap[minIdx]]) {
         minIdx = leftIdx;
       }
-      if (rightIdx < len && heap[rightIdx].f < heap[minIdx].f) {
+      if (rightIdx < len && f[heap[rightIdx]] < f[heap[minIdx]]) {
         minIdx = rightIdx;
       }
 
       if (minIdx !== idx) {
-        this._swap(idx, minIdx);
+        const a = heap[idx];
+        const b = heap[minIdx];
+        heap[idx] = b;
+        heap[minIdx] = a;
+        pos[b] = idx;
+        pos[a] = minIdx;
         idx = minIdx;
       } else {
         break;
@@ -147,6 +150,11 @@ class MinHeap {
     }
   }
 }
+
+// Per-node search state.
+const UNSEEN = 0;
+const OPEN_STATE = 1;
+const CLOSED_STATE = 2;
 
 let nextInstanceId = 1;
 
@@ -168,9 +176,12 @@ aStar.run = function () {
   // Tile and cost configuration
   let acceptableTilesSet = null;
   const costMap = new Map(); // tile -> cost multiplier
-  const pointsToCost = new Map(); // "x,y" -> cost
-  const pointsToAvoid = new Set(); // "x,y"
-  const directionalConditions = new Map(); // "x,y" -> [directions]
+  // Per-point additional costs. Stored in a flat array (NaN = unset) once the
+  // grid size is known; points set before setGrid() wait in pendingPointCosts.
+  let pointCosts = null;
+  const pendingPointCosts = new Map(); // coordKey -> cost
+  const pointsToAvoid = new Set(); // coordKey
+  const directionalConditions = new Map(); // coordKey -> [directions]
 
   // Path instances
   const instances = new Map();
@@ -191,8 +202,16 @@ aStar.run = function () {
     [-1, 1, DIAGONAL_COST, true], // Bottom-left
   ];
 
+  // Lookup table mirroring acceptableTilesSet for integer tiles 0..255,
+  // which avoids a Set lookup per neighbor for the common case.
+  const acceptableSmallTiles = new Uint8Array(256);
+  const isSmallTile = (tile) => (tile & 0xff) === tile;
+
   // Helper to create coordinate key (much faster than string interpolation)
   const coordKey = (x, y) => (x << 16) | (y & 0xffff);
+
+  const inBounds = (x, y) =>
+    x >= 0 && y >= 0 && x < gridWidth && y < gridHeight;
 
   /**
    * Sets which tiles are walkable.
@@ -208,6 +227,12 @@ aStar.run = function () {
         "setAcceptableTiles requires a number or an array of numbers",
       );
     }
+    acceptableSmallTiles.fill(0);
+    acceptableTilesSet.forEach((tile) => {
+      if (isSmallTile(tile)) {
+        acceptableSmallTiles[tile] = 1;
+      }
+    });
   };
 
   /**
@@ -215,19 +240,39 @@ aStar.run = function () {
    * @param {Array} grid - 2D array of tile types
    */
   this.setGrid = function (grid) {
+    const previousWidth = gridWidth;
+    const previousHeight = gridHeight;
+    const previousCosts = pointCosts;
+
     collisionGrid = grid;
     gridHeight = grid.length;
     gridWidth = gridHeight > 0 ? grid[0].length : 0;
 
-    // Initialize default cost for each tile type
-    for (let y = 0; y < gridHeight; y++) {
-      for (let x = 0; x < gridWidth; x++) {
-        const tileType = grid[y][x];
-        if (!costMap.has(tileType)) {
-          costMap.set(tileType, 1);
+    if (
+      previousCosts === null ||
+      previousWidth !== gridWidth ||
+      previousHeight !== gridHeight
+    ) {
+      pointCosts = new Float64Array(gridWidth * gridHeight).fill(NaN);
+      if (previousCosts !== null) {
+        // Carry over point costs that still fall inside the new grid.
+        for (let y = 0; y < previousHeight && y < gridHeight; y++) {
+          for (let x = 0; x < previousWidth && x < gridWidth; x++) {
+            pointCosts[y * gridWidth + x] =
+              previousCosts[y * previousWidth + x];
+          }
         }
       }
     }
+
+    pendingPointCosts.forEach((cost, key) => {
+      const x = key >> 16;
+      const y = key & 0xffff;
+      if (inBounds(x, y)) {
+        pointCosts[y * gridWidth + x] = cost;
+      }
+    });
+    pendingPointCosts.clear();
   };
 
   /**
@@ -246,7 +291,28 @@ aStar.run = function () {
    * @param {Number} cost - Cost multiplier
    */
   this.setAdditionalPointCost = function (x, y, cost) {
-    pointsToCost.set(coordKey(x, y), cost);
+    if (pointCosts === null) {
+      pendingPointCosts.set(coordKey(x, y), cost);
+    } else if (inBounds(x, y)) {
+      pointCosts[y * gridWidth + x] = cost;
+    }
+  };
+
+  /**
+   * Replaces all additional point costs at once from a flat, row-major array
+   * of length width * height. Must be called after setGrid(). The array is
+   * used directly (not copied), so later writes to it are visible to the
+   * pathfinder.
+   * @param {Float64Array} costs - Cost per cell, index y * width + x.
+   */
+  this.setAdditionalPointCosts = function (costs) {
+    if (!collisionGrid) {
+      throw new Error("setAdditionalPointCosts requires setGrid() first.");
+    }
+    if (costs.length !== gridWidth * gridHeight) {
+      throw new Error("setAdditionalPointCosts expects width * height costs.");
+    }
+    pointCosts = costs;
   };
 
   /**
@@ -255,14 +321,21 @@ aStar.run = function () {
    * @param {Number} y - Y coordinate
    */
   this.removeAdditionalPointCost = function (x, y) {
-    pointsToCost.delete(coordKey(x, y));
+    if (pointCosts === null) {
+      pendingPointCosts.delete(coordKey(x, y));
+    } else if (inBounds(x, y)) {
+      pointCosts[y * gridWidth + x] = NaN;
+    }
   };
 
   /**
    * Removes all additional point costs.
    */
   this.removeAllAdditionalPointCosts = function () {
-    pointsToCost.clear();
+    pendingPointCosts.clear();
+    if (pointCosts !== null) {
+      pointCosts.fill(NaN);
+    }
   };
 
   /**
@@ -413,13 +486,26 @@ aStar.run = function () {
       return 0;
     }
 
-    // Create pathfinding instance
+    // Create pathfinding instance. Node state lives in flat typed arrays
+    // indexed by y * width + x instead of per-node objects in a Map.
     const instanceId = nextInstanceId++;
-    const nodeMap = new Map(); // "x,y" -> node
+    const size = gridWidth * gridHeight;
+    const g = new Float64Array(size);
+    const h = new Float64Array(size);
+    const f = new Float64Array(size);
+    const parent = new Int32Array(size);
+    const heapIndex = new Int32Array(size);
+    const state = new Uint8Array(size); // UNSEEN
 
     const instance = {
-      openList: new MinHeap(),
-      nodeMap,
+      openList: new IndexMinHeap(f, heapIndex),
+      g,
+      h,
+      f,
+      parent,
+      heapIndex,
+      state,
+      width: gridWidth,
       startX,
       startY,
       endX,
@@ -428,20 +514,14 @@ aStar.run = function () {
     };
 
     // Create start node
-    const startNode = {
-      x: startX,
-      y: startY,
-      g: 0,
-      h: heuristic(startX, startY, endX, endY),
-      f: 0,
-      parent: null,
-      state: OPEN,
-      heapIndex: -1,
-    };
-    startNode.f = startNode.g + startNode.h;
-
-    nodeMap.set(coordKey(startX, startY), startNode);
-    instance.openList.push(startNode);
+    const startIndex = startY * gridWidth + startX;
+    g[startIndex] = 0;
+    h[startIndex] = heuristic(startX, startY, endX, endY);
+    f[startIndex] = g[startIndex] + h[startIndex];
+    parent[startIndex] = -1;
+    heapIndex[startIndex] = -1;
+    state[startIndex] = OPEN_STATE;
+    instance.openList.push(startIndex);
 
     instances.set(instanceId, instance);
     instanceQueue.push(instanceId);
@@ -483,7 +563,7 @@ aStar.run = function () {
         continue;
       }
 
-      const { openList, nodeMap, endX, endY, callback } = instance;
+      const { openList, state, parent, width, endX, endY, callback } = instance;
 
       if (openList.size() === 0) {
         // No path found
@@ -494,15 +574,18 @@ aStar.run = function () {
       }
 
       const current = openList.pop();
-      current.state = CLOSED;
+      state[current] = CLOSED_STATE;
+      const cx = current % width;
+      const cy = (current - cx) / width;
 
       // Found the goal
-      if (current.x === endX && current.y === endY) {
+      if (cx === endX && cy === endY) {
         const path = [];
         let node = current;
-        while (node) {
-          path.push({ x: node.x, y: node.y });
-          node = node.parent;
+        while (node !== -1) {
+          const nx = node % width;
+          path.push({ x: nx, y: (node - nx) / width });
+          node = parent[node];
         }
         path.reverse();
         callback(path);
@@ -512,7 +595,7 @@ aStar.run = function () {
       }
 
       // Explore neighbors
-      exploreNeighbors(instance, current);
+      exploreNeighbors(instance, current, cx, cy);
       iterations++;
     }
   };
@@ -534,34 +617,42 @@ aStar.run = function () {
 
   // Helper: Get tile cost at position
   function getTileCost(x, y) {
-    const key = coordKey(x, y);
-    if (pointsToCost.has(key)) {
-      return pointsToCost.get(key);
+    const pointCost = pointCosts[y * gridWidth + x];
+    if (pointCost === pointCost) {
+      // Not NaN: an additional point cost is set.
+      return pointCost;
     }
     const tileType = collisionGrid[y][x];
     return costMap.get(tileType) || 1;
   }
 
+  // Helper: Check if a tile type is in the acceptable set
+  function isAcceptableTile(tile) {
+    return isSmallTile(tile)
+      ? acceptableSmallTiles[tile] === 1
+      : acceptableTilesSet.has(tile);
+  }
+
   // Helper: Check if tile is walkable
   function isWalkable(x, y, fromX, fromY) {
-    const key = coordKey(x, y);
-
     // Check if avoided
-    if (pointsToAvoid.has(key)) {
+    if (pointsToAvoid.size > 0 && pointsToAvoid.has(coordKey(x, y))) {
       return false;
     }
 
     // Check if acceptable tile
-    if (!acceptableTilesSet.has(collisionGrid[y][x])) {
+    if (!isAcceptableTile(collisionGrid[y][x])) {
       return false;
     }
 
     // Check directional conditions
-    if (directionalConditions.has(key)) {
-      const allowed = directionalConditions.get(key);
-      const direction = DIRS[fromX - x + 1 + (fromY - y + 1) * 3];
-      if (!allowed.includes(direction)) {
-        return false;
+    if (directionalConditions.size > 0) {
+      const allowed = directionalConditions.get(coordKey(x, y));
+      if (allowed !== undefined) {
+        const direction = DIRS[fromX - x + 1 + (fromY - y + 1) * 3];
+        if (!allowed.includes(direction)) {
+          return false;
+        }
       }
     }
 
@@ -569,14 +660,20 @@ aStar.run = function () {
   }
 
   // Helper: Explore neighbors of current node
-  function exploreNeighbors(instance, current) {
-    const { x, y } = current;
-    const { nodeMap, openList, endX, endY } = instance;
+  function exploreNeighbors(instance, current, x, y) {
+    const { openList, g, h, f, parent, state, endX, endY } = instance;
+    const currentG = g[current];
 
     const neighbors = diagonalsEnabled ? neighbors8 : neighbors4;
+    // Without avoided points or directional conditions, walkability depends
+    // only on the tile type, so the cheaper tile lookup can be used directly.
+    const simpleWalkable =
+      pointsToAvoid.size === 0 && directionalConditions.size === 0;
 
     for (let i = 0; i < neighbors.length; i++) {
-      const [dx, dy, baseCost, isDiagonal] = neighbors[i];
+      const neighborDef = neighbors[i];
+      const dx = neighborDef[0];
+      const dy = neighborDef[1];
       const nx = x + dx;
       const ny = y + dy;
 
@@ -585,48 +682,61 @@ aStar.run = function () {
         continue;
       }
 
-      // Diagonal corner cutting check
-      if (isDiagonal && !allowCornerCutting) {
-        // Check if both adjacent tiles are walkable
-        if (!isWalkable(x + dx, y, x, y) || !isWalkable(x, y + dy, x, y)) {
+      if (simpleWalkable) {
+        // Diagonal corner cutting check
+        if (
+          neighborDef[3] &&
+          !allowCornerCutting &&
+          (!isAcceptableTile(collisionGrid[y][nx]) ||
+            !isAcceptableTile(collisionGrid[ny][x]))
+        ) {
+          continue;
+        }
+
+        // Check walkability
+        if (!isAcceptableTile(collisionGrid[ny][nx])) {
+          continue;
+        }
+      } else {
+        // Diagonal corner cutting check
+        if (neighborDef[3] && !allowCornerCutting) {
+          // Check if both adjacent tiles are walkable
+          if (!isWalkable(x + dx, y, x, y) || !isWalkable(x, y + dy, x, y)) {
+            continue;
+          }
+        }
+
+        // Check walkability
+        if (!isWalkable(nx, ny, x, y)) {
           continue;
         }
       }
 
-      // Check walkability
-      if (!isWalkable(nx, ny, x, y)) {
+      const neighbor = ny * gridWidth + nx;
+      const neighborState = state[neighbor];
+
+      // Skip closed nodes (their cost is not needed).
+      if (neighborState === CLOSED_STATE) {
         continue;
       }
 
-      const key = coordKey(nx, ny);
-      const moveCost = baseCost * getTileCost(nx, ny);
-      const tentativeG = current.g + moveCost;
+      const moveCost = neighborDef[2] * getTileCost(nx, ny);
+      const tentativeG = currentG + moveCost;
 
-      let neighbor = nodeMap.get(key);
-
-      if (!neighbor) {
+      if (neighborState === UNSEEN) {
         // New node
-        const h = heuristic(nx, ny, endX, endY);
-        neighbor = {
-          x: nx,
-          y: ny,
-          g: tentativeG,
-          h: h,
-          f: tentativeG + h,
-          parent: current,
-          state: OPEN,
-          heapIndex: -1,
-        };
-        nodeMap.set(key, neighbor);
+        const nh = heuristic(nx, ny, endX, endY);
+        g[neighbor] = tentativeG;
+        h[neighbor] = nh;
+        f[neighbor] = tentativeG + nh;
+        parent[neighbor] = current;
+        state[neighbor] = OPEN_STATE;
         openList.push(neighbor);
-      } else if (neighbor.state === CLOSED) {
-        // Skip closed nodes
-        continue;
-      } else if (tentativeG < neighbor.g) {
+      } else if (tentativeG < g[neighbor]) {
         // Better path found
-        neighbor.g = tentativeG;
-        neighbor.f = tentativeG + neighbor.h;
-        neighbor.parent = current;
+        g[neighbor] = tentativeG;
+        f[neighbor] = tentativeG + h[neighbor];
+        parent[neighbor] = current;
         openList.updateItem(neighbor);
       }
     }
