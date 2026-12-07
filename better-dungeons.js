@@ -9,6 +9,18 @@ const TILE = {
   HALLWAY: 3,
 };
 
+// Per-tile cost used when a hallway stamp covers that tile (see
+// createHallwayPathfinder). Indexed by tile value; any other value costs 0.
+const HALLWAY_TILE_COST = [100, 1000, 10, 1];
+const OUT_OF_BOUNDS_HALLWAY_COST = 1000;
+
+/**
+ * Copies a grid row by row so each generation step gets its own snapshot.
+ * @param {number[][]} grid - Grid to copy.
+ * @returns {number[][]} A new grid with copied rows.
+ */
+const cloneGrid = (grid) => grid.map((row) => row.slice());
+
 class Dungeon {
   /**
    * Initializes a new Dungeon instance and its internal state.
@@ -49,7 +61,7 @@ class Dungeon {
    * Populates the grid with initial random noise while preserving border walls.
    */
   fillRandom() {
-    const nextGrid = this.grid.map((row) => [...row]);
+    const nextGrid = cloneGrid(this.grid);
     for (let row = 0; row < this.gridLength; row += 1) {
       for (let column = 0; column < this.gridWidth; column += 1) {
         if (
@@ -70,7 +82,7 @@ class Dungeon {
    * Applies the identified rooms back into the grid layout.
    */
   fillRooms() {
-    const nextGrid = this.grid.map((row) => [...row]);
+    const nextGrid = cloneGrid(this.grid);
     this.rooms.forEach((room) => {
       room.forEach((cell) => {
         nextGrid[cell.y][cell.x] = TILE.ROOM;
@@ -104,18 +116,24 @@ class Dungeon {
       startRoomIndex,
       roomCenters,
     );
-    const nextGrid = this.grid.map((row) => [...row]);
+    const nextGrid = cloneGrid(this.grid);
     const nextPaths = [];
+
+    // One pathfinder is reused for every pair. Its per-cell costs are computed
+    // once here and then patched around each carved hallway, which gives the
+    // same costs as rebuilding the pathfinder from nextGrid for every pair.
+    const costs = this.getHallwayCosts(nextGrid);
+    const pathfinder = this.createHallwayPathfinder(nextGrid, costs);
 
     for (let i = 0; i < connectionPairs.length; i += 1) {
       const pair = connectionPairs[i];
       const fromAnchor = this.getRandomRoomAnchor(this.rooms[pair.from]);
       const toAnchor = this.getRandomRoomAnchor(this.rooms[pair.to]);
-      const pathfinder = this.createHallwayPathfinder(nextGrid);
       const path = this.findPathBetweenPoints(pathfinder, fromAnchor, toAnchor);
       const widenedPath = this.carveWideHallway(nextGrid, path);
       if (widenedPath.length > 0) {
         nextPaths.push(widenedPath);
+        this.updateHallwayCosts(nextGrid, costs, widenedPath);
       }
     }
 
@@ -128,7 +146,7 @@ class Dungeon {
    * Converts any remaining walkable tiles into walls.
    */
   fillWalkable() {
-    const nextGrid = this.grid.map((row) => [...row]);
+    const nextGrid = cloneGrid(this.grid);
     for (let row = 0; row < this.gridLength; row += 1) {
       for (let column = 0; column < this.gridWidth; column += 1) {
         if (nextGrid[row][column] === TILE.WALKABLE) {
@@ -143,26 +161,41 @@ class Dungeon {
    * Scans the grid for valid rectangular room areas and stores them.
    */
   createRooms() {
+    const width = this.gridWidth;
+    const length = this.gridLength;
+    const grid = this.grid;
+
+    // runRight[i] / runDown[i]: number of consecutive non-wall cells starting
+    // at cell i and going right / down. These equal countRoomWidth(x, y, 1)
+    // and countRoomLength(x, y, 1) for non-wall cells, without rescanning.
+    const runRight = new Int32Array(width * length);
+    const runDown = new Int32Array(width * length);
+    for (let row = length - 1; row >= 0; row -= 1) {
+      const gridRow = grid[row];
+      for (let column = width - 1; column >= 0; column -= 1) {
+        if (gridRow[column] !== TILE.WALL) {
+          const index = row * width + column;
+          runRight[index] = column + 1 < width ? runRight[index + 1] + 1 : 1;
+          runDown[index] = row + 1 < length ? runDown[index + width] + 1 : 1;
+        }
+      }
+    }
+
     const roomCandidates = [];
-    for (let row = 0; row < this.gridLength; row += 1) {
-      for (let column = 0; column < this.gridWidth; column += 1) {
-        if (this.grid[row][column] !== TILE.WALL) {
-          const roomWidth = this.countRoomWidth(column, row, 1);
+    for (let row = 0; row < length; row += 1) {
+      for (let column = 0; column < width; column += 1) {
+        if (grid[row][column] !== TILE.WALL) {
+          const rowOffset = row * width + column;
+          const roomWidth = runRight[rowOffset];
           if (roomWidth >= this.minRoomWidth) {
-            const possibleLengths = [];
+            let roomLength = length;
             for (let j = 0; j < roomWidth; j += 1) {
-              possibleLengths.push(this.countRoomLength(column + j, row, 1));
-            }
-            let roomLength = this.gridLength;
-            possibleLengths.forEach((length) => {
-              if (length < roomLength) {
-                roomLength = length;
+              const columnLength = runDown[rowOffset + j];
+              if (columnLength < roomLength) {
+                roomLength = columnLength;
               }
-            });
-            if (
-              roomLength >= this.minRoomLength &&
-              roomLength !== this.gridLength
-            ) {
+            }
+            if (roomLength >= this.minRoomLength && roomLength !== length) {
               roomCandidates.push({
                 x: column,
                 y: row,
@@ -186,7 +219,8 @@ class Dungeon {
       return a.x - b.x;
     });
 
-    const occupied = new Set();
+    // Occupied cells, indexed by y * width + x.
+    const occupied = new Uint8Array(width * length);
     const nextRooms = [];
 
     roomCandidates.forEach((candidate) => {
@@ -197,13 +231,9 @@ class Dungeon {
         roomRow < candidate.y + candidate.length;
         roomRow += 1
       ) {
-        for (
-          let roomColumn = candidate.x;
-          roomColumn < candidate.x + candidate.width;
-          roomColumn += 1
-        ) {
-          const key = (roomColumn << 16) | (roomRow & 0xffff);
-          if (occupied.has(key)) {
+        const rowStart = roomRow * width + candidate.x;
+        for (let offset = 0; offset < candidate.width; offset += 1) {
+          if (occupied[rowStart + offset] === 1) {
             intersects = true;
             break;
           }
@@ -277,8 +307,7 @@ class Dungeon {
         }
 
         room.forEach((cell) => {
-          const key = (cell.x << 16) | (cell.y & 0xffff);
-          occupied.add(key);
+          occupied[cell.y * width + cell.x] = 1;
         });
         nextRooms.push(room);
       }
@@ -295,33 +324,64 @@ class Dungeon {
    */
   getConnectedCellsFrom(start) {
     const coordKey = (x, y) => (x << 16) | (y & 0xffff);
+    const mask = this.getConnectedMaskFrom(start);
     const connected = new Set();
-    const visited = new Set();
-    const stack = [start];
+    for (let y = 0; y < this.gridLength; y += 1) {
+      for (let x = 0; x < this.gridWidth; x += 1) {
+        if (mask[y * this.gridWidth + x] === 1) {
+          connected.add(coordKey(x, y));
+        }
+      }
+    }
+    return connected;
+  }
+
+  /**
+   * Flood fills (4-way) from a tile and marks every connected non-wall cell.
+   * @param {{x: number, y: number}} start - The coordinate to flood fill from.
+   * @returns {Uint8Array} Mask indexed by y * gridWidth + x; 1 when connected.
+   */
+  getConnectedMaskFrom(start) {
+    const width = this.gridWidth;
+    const length = this.gridLength;
+    const grid = this.grid;
+    const connected = new Uint8Array(width * length);
+
+    if (this.isOutOfBounds(start.x, start.y)) {
+      return connected;
+    }
+
+    // Cells are marked when pushed, so each cell enters the stack at most once.
+    const visited = new Uint8Array(width * length);
+    const stack = [start.y * width + start.x];
+    visited[stack[0]] = 1;
 
     while (stack.length > 0) {
-      const current = stack.pop();
+      const index = stack.pop();
+      const x = index % width;
+      const y = (index - x) / width;
 
-      if (this.isOutOfBounds(current.x, current.y)) {
+      if (grid[y][x] === TILE.WALL) {
         continue;
       }
+      connected[index] = 1;
 
-      const key = coordKey(current.x, current.y);
-      if (visited.has(key)) {
-        continue;
+      if (x + 1 < width && visited[index + 1] === 0) {
+        visited[index + 1] = 1;
+        stack.push(index + 1);
       }
-      visited.add(key);
-
-      if (this.grid[current.y][current.x] === TILE.WALL) {
-        continue;
+      if (x > 0 && visited[index - 1] === 0) {
+        visited[index - 1] = 1;
+        stack.push(index - 1);
       }
-
-      connected.add(key);
-
-      stack.push({ x: current.x + 1, y: current.y });
-      stack.push({ x: current.x - 1, y: current.y });
-      stack.push({ x: current.x, y: current.y + 1 });
-      stack.push({ x: current.x, y: current.y - 1 });
+      if (y + 1 < length && visited[index + width] === 0) {
+        visited[index + width] = 1;
+        stack.push(index + width);
+      }
+      if (y > 0 && visited[index - width] === 0) {
+        visited[index - width] = 1;
+        stack.push(index - width);
+      }
     }
 
     return connected;
@@ -332,7 +392,6 @@ class Dungeon {
    * @returns {void}
    */
   removeRooms() {
-    const coordKey = (x, y) => (x << 16) | (y & 0xffff);
     const anchor = this.getConnectivityAnchor();
     if (anchor === null) {
       this.rooms = [];
@@ -342,14 +401,15 @@ class Dungeon {
       return;
     }
 
-    const connectedCells = this.getConnectedCellsFrom(anchor);
+    const connectedCells = this.getConnectedMaskFrom(anchor);
+    const width = this.gridWidth;
 
-    const nextGrid = this.grid.map((row) => [...row]);
+    const nextGrid = cloneGrid(this.grid);
     for (let y = 0; y < this.gridLength; y += 1) {
-      for (let x = 0; x < this.gridWidth; x += 1) {
+      for (let x = 0; x < width; x += 1) {
         if (
           this.grid[y][x] !== TILE.WALL &&
-          !connectedCells.has(coordKey(x, y))
+          connectedCells[y * width + x] === 0
         ) {
           nextGrid[y][x] = TILE.WALL;
         }
@@ -361,7 +421,7 @@ class Dungeon {
     this.rooms.forEach((room) => {
       if (room.length > 0) {
         const cell = room[0];
-        if (connectedCells.has(coordKey(cell.x, cell.y))) {
+        if (connectedCells[cell.y * width + cell.x] === 1) {
           validRooms.push(room);
         }
       }
@@ -377,7 +437,7 @@ class Dungeon {
    * Applies one step of cellular automata smoothing across the entire grid.
    */
   smoothStep() {
-    const nextGrid = this.grid.map((row) => [...row]);
+    const nextGrid = cloneGrid(this.grid);
     for (let row = 0; row < this.gridLength; row += 1) {
       for (let column = 0; column < this.gridWidth; column += 1) {
         if (this.grid[row][column] <= TILE.WALL) {
@@ -392,7 +452,7 @@ class Dungeon {
    * Applies one step of cellular automata smoothing specifically tailored for room boundaries.
    */
   smoothStepAroundRooms() {
-    const nextGrid = this.grid.map((row) => [...row]);
+    const nextGrid = cloneGrid(this.grid);
     for (let row = 0; row < this.gridLength; row += 1) {
       for (let column = 0; column < this.gridWidth; column += 1) {
         if (this.grid[row][column] <= TILE.WALL) {
@@ -410,16 +470,17 @@ class Dungeon {
    * @returns {number} The new tile type.
    */
   createWall(x, y) {
-    let value = this.grid[y][x];
-    const numWalls = this.countAdjacentWalls(x, y);
     if (
       x === 0 ||
       y === 0 ||
       x === this.gridWidth - 1 ||
       y === this.gridLength - 1
     ) {
-      value = TILE.WALL;
-    } else if (numWalls > 4) {
+      return TILE.WALL;
+    }
+    let value = this.grid[y][x];
+    const numWalls = this.countAdjacentWalls(x, y);
+    if (numWalls > 4) {
       value = TILE.WALL;
     } else if (numWalls < 4) {
       value = TILE.WALKABLE;
@@ -434,16 +495,17 @@ class Dungeon {
    * @returns {number} The new tile type.
    */
   createWallAroundRooms(x, y) {
-    let value = this.grid[y][x];
-    const numWalls = this.countAdjacentWalls(x, y);
     if (
       x === 0 ||
       y === 0 ||
       x === this.gridWidth - 1 ||
       y === this.gridLength - 1
     ) {
-      value = TILE.WALL;
-    } else if (numWalls > 2) {
+      return TILE.WALL;
+    }
+    let value = this.grid[y][x];
+    const numWalls = this.countAdjacentWalls(x, y);
+    if (numWalls > 2) {
       value = TILE.WALL;
     }
     return value;
@@ -488,6 +550,24 @@ class Dungeon {
    * @returns {number} The amount of adjacent walls (0-8).
    */
   countAdjacentWalls(x, y) {
+    if (x > 0 && y > 0 && x < this.gridWidth - 1 && y < this.gridLength - 1) {
+      // Interior cell: all 9 cells are in bounds, so read rows directly.
+      const above = this.grid[y - 1];
+      const middle = this.grid[y];
+      const below = this.grid[y + 1];
+      return (
+        (above[x - 1] === TILE.WALL) +
+        (above[x] === TILE.WALL) +
+        (above[x + 1] === TILE.WALL) +
+        (middle[x - 1] === TILE.WALL) +
+        (middle[x] === TILE.WALL) +
+        (middle[x + 1] === TILE.WALL) +
+        (below[x - 1] === TILE.WALL) +
+        (below[x] === TILE.WALL) +
+        (below[x + 1] === TILE.WALL)
+      );
+    }
+
     let wallCounter = 0;
     if (this.isWall(x - 1, y - 1)) {
       wallCounter += 1;
@@ -768,44 +848,92 @@ class Dungeon {
   /**
    * Creates and configures a pathfinder for hallway carving.
    * @param {number[][]} grid - Grid snapshot to use for traversal costs.
+   * @param {Float64Array} [costs] - Precomputed costs from getHallwayCosts(grid).
+   *   The pathfinder keeps a live reference, so later updates are seen.
    * @returns {Object} Configured pathfinder instance.
    */
-  createHallwayPathfinder(grid) {
+  createHallwayPathfinder(grid, costs = this.getHallwayCosts(grid)) {
     const finder = new aStar.run();
     finder.enableSync();
     finder.enableDiagonals();
     finder.disableCornerCutting();
     finder.setGrid(grid);
     finder.setAcceptableTiles(this.getHallwayTraversalTiles());
+    finder.setAdditionalPointCosts(costs);
+    return finder;
+  }
 
+  /**
+   * Computes the traversal cost of every cell for hallway pathfinding. A cell's
+   * cost is the sum of tile costs under its 2x2 hallway stamp (see
+   * getHallwayStampCells): hallway 1, room 10, walkable 100, wall or out of
+   * bounds 1000.
+   * @param {number[][]} grid - Grid snapshot to use for traversal costs.
+   * @returns {Float64Array} Cost per cell, indexed by y * gridWidth + x.
+   */
+  getHallwayCosts(grid) {
+    const costs = new Float64Array(this.gridWidth * this.gridLength);
     for (let y = 0; y < this.gridLength; y += 1) {
       for (let x = 0; x < this.gridWidth; x += 1) {
-        const stampCells = this.getHallwayStampCells({ x, y });
-        let totalCost = 0;
-
-        for (let i = 0; i < stampCells.length; i += 1) {
-          const cell = stampCells[i];
-          if (this.isOutOfBounds(cell.x, cell.y)) {
-            totalCost += 1000;
-          } else {
-            const tile = grid[cell.y][cell.x];
-            if (tile === TILE.HALLWAY) {
-              totalCost += 1;
-            } else if (tile === TILE.ROOM) {
-              totalCost += 10;
-            } else if (tile === TILE.WALKABLE) {
-              totalCost += 100;
-            } else if (tile === TILE.WALL) {
-              totalCost += 1000;
-            }
-          }
-        }
-
-        finder.setAdditionalPointCost(x, y, totalCost);
+        costs[y * this.gridWidth + x] = this.getHallwayCost(grid, x, y);
       }
     }
+    return costs;
+  }
 
-    return finder;
+  /**
+   * Recomputes hallway costs for every cell whose stamp overlaps a changed cell.
+   * A stamp reaches at most one cell in each direction, so the 3x3 block around
+   * each changed cell covers everything that can be affected.
+   * @param {number[][]} grid - Grid snapshot after the change.
+   * @param {Float64Array} costs - Costs to update in place.
+   * @param {Array<{x: number, y: number}>} changedCells - Cells that changed.
+   */
+  updateHallwayCosts(grid, costs, changedCells) {
+    for (let i = 0; i < changedCells.length; i += 1) {
+      const cell = changedCells[i];
+      const minY = Math.max(0, cell.y - 1);
+      const maxY = Math.min(this.gridLength - 1, cell.y + 1);
+      const minX = Math.max(0, cell.x - 1);
+      const maxX = Math.min(this.gridWidth - 1, cell.x + 1);
+      for (let y = minY; y <= maxY; y += 1) {
+        for (let x = minX; x <= maxX; x += 1) {
+          costs[y * this.gridWidth + x] = this.getHallwayCost(grid, x, y);
+        }
+      }
+    }
+  }
+
+  /**
+   * Computes the hallway traversal cost for one cell (see getHallwayCosts).
+   * @param {number[][]} grid - Grid snapshot to use for traversal costs.
+   * @param {number} x - The x coordinate.
+   * @param {number} y - The y coordinate.
+   * @returns {number} Total cost of the cell's 2x2 hallway stamp.
+   */
+  getHallwayCost(grid, x, y) {
+    // Same stamp shape as getHallwayStampCells, without allocating cells.
+    const otherX = x + (x + 1 < this.gridWidth - 1 ? 1 : -1);
+    const otherY = y + (y + 1 < this.gridLength - 1 ? 1 : -1);
+    const xInBounds = x >= 0 && x < this.gridWidth;
+    const otherXInBounds = otherX >= 0 && otherX < this.gridWidth;
+    const row = y >= 0 && y < this.gridLength ? grid[y] : null;
+    const otherRow =
+      otherY >= 0 && otherY < this.gridLength ? grid[otherY] : null;
+
+    const tileCost = (gridRow, column, columnInBounds) => {
+      if (gridRow === null || !columnInBounds) {
+        return OUT_OF_BOUNDS_HALLWAY_COST;
+      }
+      return HALLWAY_TILE_COST[gridRow[column]] ?? 0;
+    };
+
+    return (
+      tileCost(row, x, xInBounds) +
+      tileCost(row, otherX, otherXInBounds) +
+      tileCost(otherRow, x, xInBounds) +
+      tileCost(otherRow, otherX, otherXInBounds)
+    );
   }
 
   /**
@@ -971,17 +1099,17 @@ class Dungeon {
       return [];
     }
 
-    const coordKey = (x, y) => (x << 16) | (y & 0xffff);
-    const connectedCells = this.getConnectedCellsFrom(
+    const connectedCells = this.getConnectedMaskFrom(
       this.getConnectivityAnchor(),
     );
+    const width = this.gridWidth;
     const connectedRooms = [];
 
     this.rooms.forEach((room, index) => {
       let isConnected = false;
       for (let i = 0; i < room.length; i += 1) {
         const cell = room[i];
-        if (connectedCells.has(coordKey(cell.x, cell.y))) {
+        if (connectedCells[cell.y * width + cell.x] === 1) {
           isConnected = true;
           break;
         }
