@@ -1,7 +1,7 @@
 {
   "name": "better-dungeons",
   "version": "1.0.0",
-  "description": "A Fast Seedable Asynchronous Procedural Dungeon Generator For Javascript",
+  "description": "A Fast Seedable Procedural Dungeon Generator For Javascript",
   "type": "module",
   "main": "better-dungeons.js",
   "exports": {

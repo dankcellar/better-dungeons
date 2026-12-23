@@ -25,6 +25,7 @@
    - 3 hallway
 5. Ensure related state stays synchronized:
    - rooms
+   - roomIndexes
    - roomCenters
    - connectedRooms
    - paths
