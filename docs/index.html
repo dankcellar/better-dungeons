@@ -153,7 +153,7 @@
         cursor: pointer;
       }
 
-      .generate:disabled {
+      .generate[aria-disabled="true"] {
         opacity: 0.7;
         cursor: not-allowed;
       }
@@ -169,6 +169,14 @@
       #status {
         margin: 0 0 0.5rem;
         font-size: 0.92rem;
+        overflow-wrap: anywhere;
+      }
+
+      #step-text {
+        margin: 0.35rem 0 0;
+        min-height: 1.3em;
+        font-size: 0.82rem;
+        color: var(--muted);
       }
 
       #generation-progress {
@@ -220,10 +228,12 @@
         border-radius: 10px;
         border: 1px solid var(--border);
         background: #f3f0e5;
+        image-rendering: pixelated;
       }
 
       #canvas-shell {
         width: 100%;
+        margin-top: 0.9rem;
         overflow: auto;
       }
 
@@ -248,7 +258,7 @@
       <section class="layout">
         <aside class="panel">
           <h2>Generation Controls</h2>
-          <div class="controls">
+          <form class="controls" id="controls">
             <div class="row">
               <label for="speed-slider">Playback Speed</label>
               <input
@@ -261,14 +271,15 @@
             </div>
 
             <div class="row">
-              <label for="faction-input">Faction (Wall Density)</label>
+              <label for="wall-density-input">Wall Density (0 to 1)</label>
               <input
                 type="number"
-                id="faction-input"
+                id="wall-density-input"
                 min="0"
                 max="1"
-                step="0.01"
+                step="any"
                 value="0.33"
+                required
               />
             </div>
 
@@ -280,6 +291,7 @@
                 min="1"
                 step="1"
                 value="5"
+                required
               />
             </div>
 
@@ -291,6 +303,7 @@
                 min="1"
                 step="1"
                 value="5"
+                required
               />
             </div>
 
@@ -303,14 +316,20 @@
               />
             </div>
 
-            <button type="button" id="btn-generate" class="generate">
+            <button type="submit" id="btn-generate" class="generate">
               Generate Dungeon
             </button>
-          </div>
+          </form>
 
           <div class="status-wrap">
-            <p id="status" aria-live="polite">Generate a 100 by 100 dungeon</p>
-            <progress id="generation-progress" max="100" value="0"></progress>
+            <p id="status" role="status">Generate a 100 by 100 dungeon</p>
+            <progress
+              id="generation-progress"
+              aria-label="Generation progress"
+              max="100"
+              value="0"
+            ></progress>
+            <p id="step-text"></p>
           </div>
 
           <div class="legend" aria-label="Tile legend">
@@ -338,46 +357,43 @@
 
         <section class="panel canvas-panel">
           <h2>Dungeon View</h2>
-          <div id="canvas-shell" aria-label="Dungeon canvas"></div>
+          <div id="canvas-shell">
+            <canvas id="canvas" role="img" aria-label="Dungeon map"></canvas>
+          </div>
         </section>
       </section>
     </main>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/pixi.js/4.7.1/pixi.min.js"></script>
     <script src="bundle.js"></script>
     <script type="text/javascript">
       const width = 100;
       const height = 100;
-      const cellSize = 10;
-      const TILE = {
-        WALKABLE: 0,
-        WALL: 1,
-        ROOM: 2,
-        HALLWAY: 3,
-      };
-      const TILE_COLOR = {
-        WALKABLE: 0xe8e8d6,
-        WALL: 0x2f4f4f,
-        ROOM: 0xb3d8ee,
-        HALLWAY: 0x8fbc8f,
-      };
+      // Red, green and blue per tile value: walkable, wall, room, hallway.
+      const TILE_COLORS = [
+        [0xe8, 0xe8, 0xd6],
+        [0x2f, 0x4f, 0x4f],
+        [0xb3, 0xd8, 0xee],
+        [0x8f, 0xbc, 0x8f],
+      ];
 
-      const app = new PIXI.Application(width * cellSize, height * cellSize);
-      document.getElementById("canvas-shell").appendChild(app.view);
+      // One canvas pixel per tile. CSS scales the canvas up to the panel width.
+      const canvas = document.getElementById("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext("2d");
+      const image = context.createImageData(width, height);
 
+      const controls = document.getElementById("controls");
       const statusText = document.getElementById("status");
+      const stepText = document.getElementById("step-text");
       const btnGenerate = document.getElementById("btn-generate");
       const speedSlider = document.getElementById("speed-slider");
-      const factionInput = document.getElementById("faction-input");
+      const wallDensityInput = document.getElementById("wall-density-input");
       const minLengthInput = document.getElementById("min-length-input");
       const minWidthInput = document.getElementById("min-width-input");
       const seedInput = document.getElementById("seed-input");
       const progressBar = document.getElementById("generation-progress");
 
-      const graphics = new PIXI.Graphics();
-      app.stage.addChild(graphics);
-
       let isGenerating = false;
-      let currentTimeoutId = null;
 
       /**
        * Returns the user-facing stage label for an upcoming generator step.
@@ -405,51 +421,59 @@
       };
 
       /**
-       * Renders status text and progress for the upcoming generation step.
+       * Renders the step text and progress for the upcoming generation step.
        * @param {number} completedSteps - Number of completed yielded steps.
        * @param {number} totalSteps - Expected number of yielded steps.
        * @param {number} passes - Total smoothing pass count.
-       * @param {number} startedAt - Timestamp when generation started.
        */
-      const renderGenerationStatus = (
-        completedSteps,
-        totalSteps,
-        passes,
-        startedAt,
-      ) => {
+      const renderProgress = (completedSteps, totalSteps, passes) => {
         const nextStep = Math.min(completedSteps + 1, totalSteps);
-        const elapsedSeconds = ((Date.now() - startedAt) / 1000).toFixed(2);
-        const stageLabel = getStageLabel(nextStep, passes);
-        statusText.innerHTML = `Generating: ${stageLabel} (${completedSteps}/${totalSteps}) - ${elapsedSeconds}s`;
+        stepText.textContent = `${getStageLabel(nextStep, passes)} (${completedSteps}/${totalSteps})`;
         progressBar.max = totalSteps;
         progressBar.value = completedSteps;
       };
 
       /**
-       * Draws the dungeon grid onto the PIXI graphics object.
+       * Draws the dungeon grid onto the canvas.
        * @param {Object} dungeon - The dungeon state.
        */
       const drawDungeon = (dungeon) => {
-        graphics.clear();
-        for (let row = 0; row < dungeon.gridLength; row += 1) {
-          for (let column = 0; column < dungeon.gridWidth; column += 1) {
-            if (dungeon.grid[row][column] === TILE.WALL) {
-              graphics.beginFill(TILE_COLOR.WALL, 1);
-            } else if (dungeon.grid[row][column] === TILE.ROOM) {
-              graphics.beginFill(TILE_COLOR.ROOM, 1);
-            } else if (dungeon.grid[row][column] === TILE.HALLWAY) {
-              graphics.beginFill(TILE_COLOR.HALLWAY, 1);
-            } else {
-              graphics.beginFill(TILE_COLOR.WALKABLE, 1);
-            }
-            graphics.drawRect(
-              column * cellSize,
-              row * cellSize,
-              cellSize,
-              cellSize,
-            );
-          }
+        let offset = 0;
+        dungeon.grid.forEach((row) => {
+          row.forEach((tile) => {
+            const [red, green, blue] = TILE_COLORS[tile];
+            image.data[offset] = red;
+            image.data[offset + 1] = green;
+            image.data[offset + 2] = blue;
+            image.data[offset + 3] = 255;
+            offset += 4;
+          });
+        });
+        context.putImageData(image, 0, 0);
+      };
+
+      /**
+       * Scrolls to the map when most of it is off-screen, as on a phone.
+       */
+      const showCanvas = () => {
+        const { top, bottom, height: canvasHeight } =
+          canvas.getBoundingClientRect();
+        const visible = Math.min(bottom, window.innerHeight) - Math.max(top, 0);
+        if (visible < canvasHeight / 2) {
+          const fits = canvasHeight <= window.innerHeight;
+          canvas.scrollIntoView({ block: fits ? "end" : "start" });
         }
+      };
+
+      /**
+       * Ends the current run and shows its outcome.
+       * @param {string} message - Text for the status line.
+       */
+      const endRun = (message) => {
+        statusText.textContent = message;
+        stepText.textContent = "";
+        btnGenerate.removeAttribute("aria-disabled");
+        isGenerating = false;
       };
 
       /**
@@ -457,39 +481,53 @@
        */
       const generate = () => {
         if (isGenerating) {
-          clearTimeout(currentTimeoutId);
+          return;
         }
         isGenerating = true;
-        btnGenerate.disabled = true;
+        // Not the disabled attribute, which would take keyboard focus away.
+        btnGenerate.setAttribute("aria-disabled", "true");
+        statusText.textContent = `Generating a ${width} by ${height} dungeon`;
+        showCanvas();
 
-        const start = Date.now();
         const typedSeed = seedInput.value.trim();
-        const seed = typedSeed === "" ? start.toString() : typedSeed;
-        const faction = parseFloat(factionInput.value);
-        const minLength = parseInt(minLengthInput.value, 10);
-        const minWidth = parseInt(minWidthInput.value, 10);
-        const generator = window.createDungeonSteps(
-          width,
-          height,
-          faction,
-          minWidth,
-          minLength,
-          seed,
-        );
+        const seed = typedSeed === "" ? Date.now().toString() : typedSeed;
         const passes = Math.floor((Math.sqrt(width) * Math.sqrt(height)) / 2);
         const totalSteps = passes * 2 + 2;
+        let generator = null;
         let completedSteps = 0;
+        let generationTime = 0;
+        let drawnGrid = null;
 
-        const finishGeneration = (finalDungeon) => {
-          drawDungeon(finalDungeon);
+        /**
+         * Runs one generator step and adds its duration to the total.
+         * @returns {{done: boolean, value: Object}} The generator result.
+         */
+        const nextResult = () => {
+          const startedAt = performance.now();
+          const result = generator.next();
+          generationTime += performance.now() - startedAt;
+          return result;
+        };
+
+        const finishGeneration = (dungeon) => {
+          drawDungeon(dungeon);
+          progressBar.max = totalSteps;
           progressBar.value = totalSteps;
-          statusText.innerHTML = `Timer: ${((Date.now() - start) / 1000).toFixed(2)} seconds`;
-          btnGenerate.disabled = false;
-          isGenerating = false;
+          const roomCount = dungeon.rooms.length;
+          const summary =
+            roomCount === 0
+              ? "No room of this size fits, so the map is all wall. Try smaller rooms or less wall."
+              : `${roomCount} ${roomCount === 1 ? "room" : "rooms"} generated in ${Math.round(generationTime)} ms.`;
+          endRun(`${summary} Seed: ${seed}`);
         };
 
         const runStep = () => {
-          const result = generator.next();
+          let result = nextResult();
+          // Settled smoothing steps yield the same grid again, so skip them.
+          while (!result.done && result.value.grid === drawnGrid) {
+            completedSteps += 1;
+            result = nextResult();
+          }
 
           if (result.done) {
             finishGeneration(result.value);
@@ -497,25 +535,48 @@
           }
 
           completedSteps += 1;
+          drawnGrid = result.value.grid;
           drawDungeon(result.value);
           queueNextStep();
         };
 
+        /**
+         * Runs a function, and reports any error instead of leaving the page stuck.
+         * @param {Function} run - The function to run.
+         */
+        const runSafely = (run) => {
+          try {
+            run();
+          } catch (error) {
+            endRun(`Generation failed: ${error.message}`);
+          }
+        };
+
         const queueNextStep = () => {
-          renderGenerationStatus(completedSteps, totalSteps, passes, start);
-
-          const speedVal = parseInt(speedSlider.value, 10);
-          const delay = Math.max(0, 500 - speedVal * 5);
-
+          renderProgress(completedSteps, totalSteps, passes);
+          const delay = Math.max(0, 500 - speedSlider.valueAsNumber * 5);
           requestAnimationFrame(() => {
-            currentTimeoutId = setTimeout(runStep, delay);
+            setTimeout(() => runSafely(runStep), delay);
           });
         };
 
-        queueNextStep();
+        runSafely(() => {
+          generator = window.createDungeonSteps(
+            width,
+            height,
+            wallDensityInput.valueAsNumber,
+            minWidthInput.valueAsNumber,
+            minLengthInput.valueAsNumber,
+            seed,
+          );
+          queueNextStep();
+        });
       };
 
-      btnGenerate.addEventListener("click", generate);
+      controls.addEventListener("submit", (event) => {
+        event.preventDefault();
+        generate();
+      });
     </script>
   </body>
 </html>
