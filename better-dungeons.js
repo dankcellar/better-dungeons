@@ -14,6 +14,9 @@ const TILE = {
 const HALLWAY_TILE_COST = [100, 1000, 10, 1];
 const OUT_OF_BOUNDS_HALLWAY_COST = 1000;
 
+// Value in dungeon.roomIndexes for tiles that belong to no room.
+const NO_ROOM = -1;
+
 /**
  * Copies a grid row by row so each generation step gets its own snapshot.
  * @param {number[][]} grid - Grid to copy.
@@ -55,6 +58,7 @@ class Dungeon {
     this.grid = new Array(gridLength)
       .fill(TILE.WALKABLE)
       .map(() => new Array(gridWidth).fill(TILE.WALKABLE));
+    this.roomIndexes = this.getRoomIndexes();
   }
 
   /**
@@ -89,6 +93,23 @@ class Dungeon {
       });
     });
     this.grid = nextGrid;
+    this.roomIndexes = this.getRoomIndexes();
+  }
+
+  /**
+   * Maps every tile to the room it belongs to.
+   * @returns {number[][]} Grid of indexes into this.rooms, or -1 outside rooms.
+   */
+  getRoomIndexes() {
+    const roomIndexes = Array.from({ length: this.gridLength }, () =>
+      new Array(this.gridWidth).fill(NO_ROOM),
+    );
+    this.rooms.forEach((room, index) => {
+      room.forEach((cell) => {
+        roomIndexes[cell.y][cell.x] = index;
+      });
+    });
+    return roomIndexes;
   }
 
   /**
@@ -116,30 +137,80 @@ class Dungeon {
       startRoomIndex,
       roomCenters,
     );
+    // Hallways are marked on nextGrid even where they cross a room, so later
+    // hallways prefer to share them. Room tiles are restored afterwards.
     const nextGrid = cloneGrid(this.grid);
     const nextPaths = [];
 
-    // One pathfinder is reused for every pair. Its per-cell costs are computed
-    // once here and then patched around each carved hallway, which gives the
-    // same costs as rebuilding the pathfinder from nextGrid for every pair.
+    // The pathfinders are reused for every pair. Their per-cell costs are
+    // computed once here and then patched around each carved hallway, which
+    // gives the same costs as rebuilding them from nextGrid for every pair.
     const costs = this.getHallwayCosts(nextGrid);
-    const pathfinder = this.createHallwayPathfinder(nextGrid, costs);
+    const clearance = this.getClearanceGrid(costs);
+    const wideFinder = this.createHallwayPathfinder(clearance, costs);
+    const narrowFinder = this.createHallwayPathfinder(nextGrid, costs);
+    const tunnelFinder = this.createTunnelPathfinder(nextGrid, costs);
 
     for (let i = 0; i < connectionPairs.length; i += 1) {
       const pair = connectionPairs[i];
       const fromAnchor = this.getRandomRoomAnchor(this.rooms[pair.from]);
       const toAnchor = this.getRandomRoomAnchor(this.rooms[pair.to]);
-      const path = this.findPathBetweenPoints(pathfinder, fromAnchor, toAnchor);
+      // Try an open route the whole hallway fits through first.
+      let path = this.findPathBetweenPoints(wideFinder, fromAnchor, toAnchor);
+      if (path.length === 0) {
+        // The only open route has a spot one cell wide, which gets widened.
+        path = this.findPathBetweenPoints(narrowFinder, fromAnchor, toAnchor);
+      }
+      if (path.length === 0) {
+        // No open route exists between the two caves, so a tunnel is dug.
+        path = this.findPathBetweenPoints(tunnelFinder, fromAnchor, toAnchor);
+      }
       const widenedPath = this.carveWideHallway(nextGrid, path);
       if (widenedPath.length > 0) {
         nextPaths.push(widenedPath);
-        this.updateHallwayCosts(nextGrid, costs, widenedPath);
+        this.updateHallwayCosts(nextGrid, costs, clearance, widenedPath);
       }
     }
 
+    this.openCornerGaps(nextGrid);
     this.grid = nextGrid;
+    this.fillRooms();
     this.paths = nextPaths;
     this.connectedRooms = this.getConnectedRoomIndexes();
+  }
+
+  /**
+   * Opens every spot where two room or hallway tiles touch only at a corner, so
+   * no diagonal step can squeeze between two walls. Edits the grid in place.
+   * @param {number[][]} grid - Grid to edit.
+   */
+  openCornerGaps(grid) {
+    const isOpen = (tile) => tile === TILE.ROOM || tile === TILE.HALLWAY;
+    let changed = true;
+
+    // Opening a gap can expose another one next to it, so repeat until stable.
+    while (changed) {
+      changed = false;
+      for (let y = 0; y + 1 < this.gridLength; y += 1) {
+        for (let x = 0; x + 1 < this.gridWidth; x += 1) {
+          const topLeft = isOpen(grid[y][x]);
+          const topRight = isOpen(grid[y][x + 1]);
+          if (
+            topLeft !== topRight &&
+            topLeft === isOpen(grid[y + 1][x + 1]) &&
+            topRight === isOpen(grid[y + 1][x])
+          ) {
+            // The closed pair shares its rows and columns with open tiles, which
+            // are never on the border, so this cannot open a border wall.
+            const closedTopX = topLeft ? x + 1 : x;
+            const closedBottomX = topLeft ? x : x + 1;
+            grid[y][closedTopX] = TILE.HALLWAY;
+            grid[y + 1][closedBottomX] = TILE.HALLWAY;
+            changed = true;
+          }
+        }
+      }
+    }
   }
 
   /**
@@ -164,6 +235,8 @@ class Dungeon {
     const width = this.gridWidth;
     const length = this.gridLength;
     const grid = this.grid;
+    // Cutouts are written to a copy, because this.grid was already yielded.
+    const nextGrid = cloneGrid(grid);
 
     // runRight[i] / runDown[i]: number of consecutive non-wall cells starting
     // at cell i and going right / down. These equal countRoomWidth(x, y, 1)
@@ -282,28 +355,39 @@ class Dungeon {
           const cutoutWidth = this.minRoomWidth;
           const cutoutLength = this.minRoomLength;
 
-          // Randomly choose a valid offset
+          // Randomly choose an offset, then move it if it would break the room
           const offsetX =
             validOffsetsX[Math.floor(this.prng() * validOffsetsX.length)];
           const offsetY =
             validOffsetsY[Math.floor(this.prng() * validOffsetsY.length)];
+          const cutout = this.getClosestCutoutOffset(
+            { x: offsetX, y: offsetY },
+            validOffsetsX,
+            validOffsetsY,
+            maxOffsetX,
+            maxOffsetY,
+          );
 
-          const cutoutStartX = candidate.x + offsetX;
-          const cutoutStartY = candidate.y + offsetY;
+          if (cutout !== null) {
+            const cutoutStartX = candidate.x + cutout.x;
+            const cutoutStartY = candidate.y + cutout.y;
 
-          // Filter out the negative space cells and turn them into walls
-          room = room.filter((cell) => {
-            const inCutout =
-              cell.x >= cutoutStartX &&
-              cell.x < cutoutStartX + cutoutWidth &&
-              cell.y >= cutoutStartY &&
-              cell.y < cutoutStartY + cutoutLength;
+            // Filter out the negative space cells and turn them into walls
+            room = room.filter((cell) => {
+              const inCutout =
+                cell.x >= cutoutStartX &&
+                cell.x < cutoutStartX + cutoutWidth &&
+                cell.y >= cutoutStartY &&
+                cell.y < cutoutStartY + cutoutLength;
 
-            if (inCutout) {
-              this.grid[cell.y][cell.x] = TILE.WALL;
-            }
-            return !inCutout;
-          });
+              if (inCutout) {
+                nextGrid[cell.y][cell.x] = TILE.WALL;
+                // Keeps smaller rooms from being placed on the new walls.
+                occupied[cell.y * width + cell.x] = 1;
+              }
+              return !inCutout;
+            });
+          }
         }
 
         room.forEach((cell) => {
@@ -313,8 +397,51 @@ class Dungeon {
       }
     });
 
+    this.grid = nextGrid;
     this.rooms = nextRooms;
     this.roomCenters = [];
+  }
+
+  /**
+   * Finds the cutout offset closest to the desired one that keeps the room whole:
+   * the remaining cells stay connected and still fit a minimum size room.
+   * @param {{x: number, y: number}} desired - Offset to stay close to.
+   * @param {number[]} offsetsX - Allowed x offsets.
+   * @param {number[]} offsetsY - Allowed y offsets.
+   * @param {number} maxOffsetX - Room width minus cutout width.
+   * @param {number} maxOffsetY - Room length minus cutout length.
+   * @returns {{x: number, y: number} | null} The offset, or null when none fits.
+   */
+  getClosestCutoutOffset(desired, offsetsX, offsetsY, maxOffsetX, maxOffsetY) {
+    let closest = null;
+    let closestDistance = Number.POSITIVE_INFINITY;
+
+    offsetsY.forEach((y) => {
+      offsetsX.forEach((x) => {
+        // A cutout as wide or as long as the room must sit at one end of it.
+        const splitsRoom =
+          (maxOffsetX === 0 && y > 0 && y < maxOffsetY) ||
+          (maxOffsetY === 0 && x > 0 && x < maxOffsetX);
+        // The cutout has the minimum room size, so a minimum size room must fit
+        // entirely on one side of it.
+        const fitsMinimumRoom =
+          Math.max(x, maxOffsetX - x) >= this.minRoomWidth ||
+          Math.max(y, maxOffsetY - y) >= this.minRoomLength;
+        if (splitsRoom || !fitsMinimumRoom) {
+          return;
+        }
+
+        const dx = x - desired.x;
+        const dy = y - desired.y;
+        const distance = dx * dx + dy * dy;
+        if (distance < closestDistance) {
+          closestDistance = distance;
+          closest = { x, y };
+        }
+      });
+    });
+
+    return closest;
   }
 
   /**
@@ -395,6 +522,7 @@ class Dungeon {
     const anchor = this.getConnectivityAnchor();
     if (anchor === null) {
       this.rooms = [];
+      this.roomIndexes = this.getRoomIndexes();
       this.roomCenters = [];
       this.connectedRooms = [];
       this.paths = [];
@@ -428,6 +556,7 @@ class Dungeon {
     });
 
     this.rooms = validRooms;
+    this.roomIndexes = this.getRoomIndexes();
     this.roomCenters = this.getRoomCenters();
     this.connectedRooms = this.getConnectedRoomIndexes();
     this.paths = [];
@@ -846,7 +975,8 @@ class Dungeon {
   }
 
   /**
-   * Creates and configures a pathfinder for hallway carving.
+   * Creates and configures a pathfinder for hallway carving. It never walks
+   * through walls or cuts corners.
    * @param {number[][]} grid - Grid snapshot to use for traversal costs.
    * @param {Float64Array} [costs] - Precomputed costs from getHallwayCosts(grid).
    *   The pathfinder keeps a live reference, so later updates are seen.
@@ -864,10 +994,23 @@ class Dungeon {
   }
 
   /**
+   * Creates a pathfinder that may also dig through walls. It is only for rooms
+   * with no open route between them, and its cost keeps the digging short.
+   * @param {number[][]} grid - Grid snapshot to use for traversal costs.
+   * @param {Float64Array} [costs] - Precomputed costs from getHallwayCosts(grid).
+   * @returns {Object} Configured pathfinder instance.
+   */
+  createTunnelPathfinder(grid, costs = this.getHallwayCosts(grid)) {
+    const finder = this.createHallwayPathfinder(grid, costs);
+    finder.setAcceptableTiles([...this.getHallwayTraversalTiles(), TILE.WALL]);
+    return finder;
+  }
+
+  /**
    * Computes the traversal cost of every cell for hallway pathfinding. A cell's
    * cost is the sum of tile costs under its 2x2 hallway stamp (see
    * getHallwayStampCells): hallway 1, room 10, walkable 100, wall or out of
-   * bounds 1000.
+   * bounds 1000. Border cells cost Infinity because they cannot be carved.
    * @param {number[][]} grid - Grid snapshot to use for traversal costs.
    * @returns {Float64Array} Cost per cell, indexed by y * gridWidth + x.
    */
@@ -882,14 +1025,38 @@ class Dungeon {
   }
 
   /**
-   * Recomputes hallway costs for every cell whose stamp overlaps a changed cell.
+   * Marks where a two cell wide hallway fits without touching a wall.
+   * @param {Float64Array} costs - Costs from getHallwayCosts().
+   * @returns {number[][]} Grid with WALKABLE where a hallway fits, else WALL.
+   */
+  getClearanceGrid(costs) {
+    return Array.from({ length: this.gridLength }, (_, y) =>
+      Array.from({ length: this.gridWidth }, (__, x) =>
+        this.getClearanceTile(costs[y * this.gridWidth + x]),
+      ),
+    );
+  }
+
+  /**
+   * Converts a hallway cost to a clearance tile (see getClearanceGrid).
+   * @param {number} cost - Cost from getHallwayCost().
+   * @returns {number} WALKABLE when no cell under the stamp is a wall, else WALL.
+   */
+  getClearanceTile(cost) {
+    // Four open cells cost at most 400, so any wall pushes the cost past this.
+    return cost < HALLWAY_TILE_COST[TILE.WALL] ? TILE.WALKABLE : TILE.WALL;
+  }
+
+  /**
+   * Recomputes hallway costs and clearance for every cell whose stamp overlaps a changed cell.
    * A stamp reaches at most one cell in each direction, so the 3x3 block around
    * each changed cell covers everything that can be affected.
    * @param {number[][]} grid - Grid snapshot after the change.
    * @param {Float64Array} costs - Costs to update in place.
+   * @param {number[][]} clearance - Clearance grid to update in place.
    * @param {Array<{x: number, y: number}>} changedCells - Cells that changed.
    */
-  updateHallwayCosts(grid, costs, changedCells) {
+  updateHallwayCosts(grid, costs, clearance, changedCells) {
     for (let i = 0; i < changedCells.length; i += 1) {
       const cell = changedCells[i];
       const minY = Math.max(0, cell.y - 1);
@@ -898,7 +1065,9 @@ class Dungeon {
       const maxX = Math.min(this.gridWidth - 1, cell.x + 1);
       for (let y = minY; y <= maxY; y += 1) {
         for (let x = minX; x <= maxX; x += 1) {
-          costs[y * this.gridWidth + x] = this.getHallwayCost(grid, x, y);
+          const cost = this.getHallwayCost(grid, x, y);
+          costs[y * this.gridWidth + x] = cost;
+          clearance[y][x] = this.getClearanceTile(cost);
         }
       }
     }
@@ -912,6 +1081,10 @@ class Dungeon {
    * @returns {number} Total cost of the cell's 2x2 hallway stamp.
    */
   getHallwayCost(grid, x, y) {
+    if (!this.canCarveHallwayCell(x, y)) {
+      return Number.POSITIVE_INFINITY;
+    }
+
     // Same stamp shape as getHallwayStampCells, without allocating cells.
     const otherX = x + (x + 1 < this.gridWidth - 1 ? 1 : -1);
     const otherY = y + (y + 1 < this.gridLength - 1 ? 1 : -1);
@@ -988,11 +1161,11 @@ class Dungeon {
   }
 
   /**
-   * Collects all tile values that are currently traversable.
-   * @returns {number[]} Unique traversable tile values in the current grid.
+   * Collects all tile values a hallway may walk on. Walls are never included.
+   * @returns {number[]} Unique traversable tile values.
    */
   getHallwayTraversalTiles() {
-    return [TILE.WALKABLE, TILE.ROOM, TILE.HALLWAY, TILE.WALL];
+    return [TILE.WALKABLE, TILE.ROOM, TILE.HALLWAY];
   }
 
   /**
@@ -1011,8 +1184,18 @@ class Dungeon {
 
     for (let i = 0; i < path.length; i += 1) {
       const point = path[i];
-      const delta = this.getPathDelta(path, i);
-      const cellsToCarve = this.getHallwayStampCells(point, delta);
+      const cellsToCarve = this.getHallwayStampCells(point);
+      const previous = i > 0 ? path[i - 1] : point;
+
+      if (previous.x !== point.x && previous.y !== point.y) {
+        // Also stamp the upper corner of a diagonal step. That opens both cells
+        // beside the step and keeps the hallway two cells wide through it.
+        const upper = previous.y < point.y ? previous : point;
+        const lower = upper === previous ? point : previous;
+        cellsToCarve.push(
+          ...this.getHallwayStampCells({ x: lower.x, y: upper.y }),
+        );
+      }
 
       cellsToCarve.forEach((cell) => {
         if (!this.canCarveHallwayCell(cell.x, cell.y)) {
@@ -1032,31 +1215,11 @@ class Dungeon {
   }
 
   /**
-   * Returns movement direction for a path point based on adjacent points.
-   * @param {Array<{x: number, y: number}>} path - Full hallway path.
-   * @param {number} index - Current index in the path.
-   * @returns {{dx: number, dy: number}} Delta between neighboring path points.
-   */
-  getPathDelta(path, index) {
-    if (path.length === 1) {
-      return { dx: 1, dy: 0 };
-    }
-
-    const current = path[index];
-    const next = index < path.length - 1 ? path[index + 1] : path[index - 1];
-    return {
-      dx: next.x - current.x,
-      dy: next.y - current.y,
-    };
-  }
-
-  /**
    * Computes the set of cells to stamp for a 2-wide hallway segment.
    * @param {{x: number, y: number}} point - Current path point.
-   * @param {{dx: number, dy: number}} delta - Direction delta for this segment.
    * @returns {Array<{x: number, y: number}>} Cells to carve for this segment.
    */
-  getHallwayStampCells(point, delta) {
+  getHallwayStampCells(point) {
     const cells = [];
     const offsetX = point.x + 1 < this.gridWidth - 1 ? 1 : -1;
     const offsetY = point.y + 1 < this.gridLength - 1 ? 1 : -1;

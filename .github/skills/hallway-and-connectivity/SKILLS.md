@@ -14,13 +14,16 @@
 
 ## Pathfinding Rules
 
-- Use A* with a cost preference that allows crossing walls but favors existing open space.
+- Hallways must never walk through walls or cut corners.
+- Search in order: routes where the full 2-wide hallway fits, then any open route (narrow spots get widened), then a dug tunnel only when no open route exists.
 - Keep acceptable tile list aligned with tile constants.
 - Build finder from current grid snapshot used for carving.
 
 ## Hallway Width Rules
 
 - Carve paths at minimum width 2 cells where possible.
+- Hallways do not overwrite room tiles in the final grid.
+- No two room or hallway tiles may touch only at a corner (see openCornerGaps()).
 - For diagonal motion, stamp orthogonal companion cells to avoid thin diagonal cuts.
 - Deduplicate carved cells using coordinate-key sets.
 

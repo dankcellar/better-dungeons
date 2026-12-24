@@ -12,6 +12,7 @@
 - Output object shape used by consumers:
   - grid
   - rooms
+  - roomIndexes
   - roomCenters
   - connectedRooms
   - paths

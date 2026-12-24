@@ -9,7 +9,8 @@
 
 - Border cells must remain walls.
 - createRooms() must produce non-overlapping room cell arrays.
-- fillRooms() projects room cells into grid tile value 2.
+- Every room must stay one connected area that fits the minimum room size, including after a cutout.
+- fillRooms() projects room cells into grid tile value 2 and refreshes roomIndexes.
 - smoothStepAroundRooms() should operate on wall and walkable cells without destroying room intent.
 - Final createDungeonSteps() return uses fillWalkable() to normalize leftover walkable noise.
 
