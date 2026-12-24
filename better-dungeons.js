@@ -24,6 +24,67 @@ const NO_ROOM = -1;
  */
 const cloneGrid = (grid) => grid.map((row) => row.slice());
 
+/**
+ * Converts a numeric argument to a number. Numeric strings are accepted, and
+ * blank strings are rejected because Number("") would turn them into 0.
+ * @param {string} name - Argument name for the error message.
+ * @param {number|string} value - Value passed by the caller.
+ * @returns {number} The value as a number.
+ */
+const toNumber = (name, value) => {
+  const isNumeric =
+    typeof value === "number" ||
+    (typeof value === "string" && value.trim() !== "");
+  const number = isNumeric ? Number(value) : NaN;
+  if (Number.isNaN(number)) {
+    throw new TypeError(`${name} must be a number, got ${String(value)}`);
+  }
+  return number;
+};
+
+/**
+ * Validates a grid dimension.
+ * @param {string} name - Argument name for the error message.
+ * @param {number|string} value - Value passed by the caller.
+ * @returns {number} A whole number of cells, 0 or more.
+ */
+const toGridSize = (name, value) => {
+  const size = toNumber(name, value);
+  if (!Number.isInteger(size) || size < 0) {
+    throw new RangeError(`${name} must be a whole number, 0 or more, got ${size}`);
+  }
+  return size;
+};
+
+/**
+ * Validates a minimum room size. Fractions are rounded up, because a room made
+ * of whole cells has to be 3 wide to be at least 2.5 wide.
+ * @param {string} name - Argument name for the error message.
+ * @param {number|string} value - Value passed by the caller.
+ * @returns {number} A whole number of cells, 0 or more.
+ */
+const toRoomSize = (name, value) => {
+  const size = toNumber(name, value);
+  if (size < 0) {
+    throw new RangeError(`${name} must be 0 or more, got ${size}`);
+  }
+  return Math.ceil(size);
+};
+
+/**
+ * Validates the wall probability.
+ * @param {string} name - Argument name for the error message.
+ * @param {number|string} value - Value passed by the caller.
+ * @returns {number} A number from 0 to 1.
+ */
+const toProbability = (name, value) => {
+  const probability = toNumber(name, value);
+  if (probability < 0 || probability > 1) {
+    throw new RangeError(`${name} must be from 0 to 1, got ${probability}`);
+  }
+  return probability;
+};
+
 class Dungeon {
   /**
    * Initializes a new Dungeon instance and its internal state.
@@ -33,6 +94,7 @@ class Dungeon {
    * @param {number} minRoomWidth - The minimum required width for a valid room.
    * @param {number} minRoomLength - The minimum required length for a valid room.
    * @param {string} seed - The string seed for the random number generator.
+   * @throws {TypeError|RangeError} When a numeric argument is missing or out of range.
    */
   constructor(
     gridWidth,
@@ -43,21 +105,24 @@ class Dungeon {
     seed,
   ) {
     this.seed = seed;
-    this.prng = mulberry(hashString(String(seed)));
-    this.gridWidth = gridWidth;
-    this.gridLength = gridLength;
-    this.percentWalls = percentWalls;
-    this.minRoomWidth = minRoomWidth;
-    this.minRoomLength = minRoomLength;
+    // Not enumerable, because structuredClone() and postMessage() reject objects
+    // that hold a function.
+    Object.defineProperty(this, "prng", {
+      value: mulberry(hashString(String(seed))),
+    });
+    this.gridWidth = toGridSize("gridWidth", gridWidth);
+    this.gridLength = toGridSize("gridLength", gridLength);
+    this.percentWalls = toProbability("percentWalls", percentWalls);
+    this.minRoomWidth = toRoomSize("minRoomWidth", minRoomWidth);
+    this.minRoomLength = toRoomSize("minRoomLength", minRoomLength);
 
-    this.walkableCells = 0;
     this.rooms = [];
     this.roomCenters = [];
     this.connectedRooms = [];
     this.paths = [];
-    this.grid = new Array(gridLength)
+    this.grid = new Array(this.gridLength)
       .fill(TILE.WALKABLE)
-      .map(() => new Array(gridWidth).fill(TILE.WALKABLE));
+      .map(() => new Array(this.gridWidth).fill(TILE.WALKABLE));
     this.roomIndexes = this.getRoomIndexes();
   }
 
@@ -117,8 +182,9 @@ class Dungeon {
    * @returns {void}
    */
   createHallways() {
-    const roomCenters = this.getRoomCenters();
-    this.roomCenters = roomCenters;
+    // Rooms are paired by the middle of their outline, which can lie in a cutout.
+    const roomCenters = this.rooms.map((room) => this.getRoomCenter(room));
+    this.roomCenters = this.getRoomCenters();
 
     if (roomCenters.length === 0) {
       this.connectedRooms = [];
@@ -254,7 +320,7 @@ class Dungeon {
       }
     }
 
-    const roomCandidates = [];
+    let roomCandidates = [];
     for (let row = 0; row < length; row += 1) {
       for (let column = 0; column < width; column += 1) {
         if (grid[row][column] !== TILE.WALL) {
@@ -280,6 +346,10 @@ class Dungeon {
           }
         }
       }
+    }
+
+    if (roomCandidates.length === 0) {
+      roomCandidates = this.getNarrowRoomCandidates(runRight, runDown);
     }
 
     roomCandidates.sort((a, b) => {
@@ -400,6 +470,42 @@ class Dungeon {
     this.grid = nextGrid;
     this.rooms = nextRooms;
     this.roomCenters = [];
+  }
+
+  /**
+   * Finds the largest room starting at each cell, trying every width. This is
+   * for caves where no room fits at full width, so that a cave with space for a
+   * room never becomes a solid wall.
+   * @param {Int32Array} runRight - Open cells to the right, by y * gridWidth + x.
+   * @param {Int32Array} runDown - Open cells downwards, by y * gridWidth + x.
+   * @returns {Array<{x: number, y: number, width: number, length: number, area: number}>} Room candidates.
+   */
+  getNarrowRoomCandidates(runRight, runDown) {
+    const candidates = [];
+    for (let y = 0; y < this.gridLength; y += 1) {
+      for (let x = 0; x < this.gridWidth; x += 1) {
+        const index = y * this.gridWidth + x;
+        let length = this.gridLength;
+        let best = null;
+        for (let width = 1; width <= runRight[index]; width += 1) {
+          length = Math.min(length, runDown[index + width - 1]);
+          if (length < this.minRoomLength) {
+            break;
+          }
+          const area = width * length;
+          if (
+            width >= this.minRoomWidth &&
+            (best === null || area > best.area)
+          ) {
+            best = { x, y, width, length, area };
+          }
+        }
+        if (best !== null) {
+          candidates.push(best);
+        }
+      }
+    }
+    return candidates;
   }
 
   /**
@@ -564,32 +670,40 @@ class Dungeon {
 
   /**
    * Applies one step of cellular automata smoothing across the entire grid.
+   * @returns {boolean} False when nothing changed, so more steps have no effect.
    */
   smoothStep() {
-    const nextGrid = cloneGrid(this.grid);
-    for (let row = 0; row < this.gridLength; row += 1) {
-      for (let column = 0; column < this.gridWidth; column += 1) {
-        if (this.grid[row][column] <= TILE.WALL) {
-          nextGrid[row][column] = this.createWall(column, row);
-        }
-      }
-    }
-    this.grid = nextGrid;
+    return this.updateCaveTiles((x, y) => this.createWall(x, y));
   }
 
   /**
    * Applies one step of cellular automata smoothing specifically tailored for room boundaries.
+   * @returns {boolean} False when nothing changed, so more steps have no effect.
    */
   smoothStepAroundRooms() {
+    return this.updateCaveTiles((x, y) => this.createWallAroundRooms(x, y));
+  }
+
+  /**
+   * Replaces every wall and walkable tile with a newly computed one.
+   * @param {function(number, number): number} getTile - Returns the new tile at (x, y).
+   * @returns {boolean} True when at least one tile changed.
+   */
+  updateCaveTiles(getTile) {
     const nextGrid = cloneGrid(this.grid);
+    let changed = false;
     for (let row = 0; row < this.gridLength; row += 1) {
       for (let column = 0; column < this.gridWidth; column += 1) {
-        if (this.grid[row][column] <= TILE.WALL) {
-          nextGrid[row][column] = this.createWallAroundRooms(column, row);
+        const tile = this.grid[row][column];
+        if (tile <= TILE.WALL) {
+          const nextTile = getTile(column, row);
+          nextGrid[row][column] = nextTile;
+          changed = changed || nextTile !== tile;
         }
       }
     }
     this.grid = nextGrid;
+    return changed;
   }
 
   /**
@@ -673,10 +787,10 @@ class Dungeon {
   }
 
   /**
-   * Counts how many neighboring cells around a given point are walls.
+   * Counts the walls in the 3x3 block around a point, including the point itself.
    * @param {number} x - The x coordinate.
    * @param {number} y - The y coordinate.
-   * @returns {number} The amount of adjacent walls (0-8).
+   * @returns {number} The number of walls (0-9).
    */
   countAdjacentWalls(x, y) {
     if (x > 0 && y > 0 && x < this.gridWidth - 1 && y < this.gridLength - 1) {
@@ -963,15 +1077,25 @@ class Dungeon {
   }
 
   /**
-   * Calculates room centers for all discovered rooms.
-   * @returns {Array<{x: number, y: number}>} Room center coordinates.
+   * Finds the tile of each room that is closest to the middle of the room.
+   * @returns {Array<{x: number, y: number}>} Coordinates, always inside the room.
    */
   getRoomCenters() {
-    const centers = [];
-    for (let i = 0; i < this.rooms.length; i += 1) {
-      centers.push(this.getRoomCenter(this.rooms[i]));
-    }
-    return centers;
+    return this.rooms.map((room) => {
+      const middle = this.getRoomCenter(room);
+      let closest = null;
+      let closestDistance = Number.POSITIVE_INFINITY;
+      room.forEach((cell) => {
+        const dx = cell.x - middle.x;
+        const dy = cell.y - middle.y;
+        const distance = dx * dx + dy * dy;
+        if (distance < closestDistance) {
+          closestDistance = distance;
+          closest = cell;
+        }
+      });
+      return { x: closest.x, y: closest.y };
+    });
   }
 
   /**
@@ -1110,7 +1234,7 @@ class Dungeon {
   }
 
   /**
-   * Calculates the center point for a room.
+   * Calculates the middle of a room's outline, which can lie in its cutout.
    * @param {Array<{x: number, y: number}>} room - The room cell list.
    * @returns {{x: number, y: number}} The integer center coordinate.
    */
@@ -1309,17 +1433,50 @@ function getRoomGrid(x, y, width, length) {
 }
 
 /**
- * Generator function that yields the dungeon state at each step of generation.
+ * Yields the dungeon after each generation step.
+ * @param {Dungeon} dungeon - A new dungeon.
+ * @yields {Dungeon} The current state of the dungeon.
+ * @returns {Dungeon} The final state of the dungeon.
+ */
+function* runSteps(dungeon) {
+  const passes = Math.floor(
+    (Math.sqrt(dungeon.gridWidth) * Math.sqrt(dungeon.gridLength)) / 2,
+  );
+  dungeon.fillRandom();
+  yield dungeon;
+  // Once a smoothing step changes nothing, later ones cannot either. They are
+  // still yielded, so the number of steps depends only on the grid size.
+  let changed = true;
+  for (let i = 0; i < passes; i += 1) {
+    changed = changed && dungeon.smoothStep();
+    yield dungeon;
+  }
+  dungeon.createRooms();
+  dungeon.fillRooms();
+  dungeon.createHallways();
+  yield dungeon;
+  changed = true;
+  for (let i = 0; i < passes; i += 1) {
+    changed = changed && dungeon.smoothStepAroundRooms();
+    yield dungeon;
+  }
+  dungeon.fillWalkable();
+  return dungeon;
+}
+
+/**
+ * Creates a dungeon one step at a time. Every step yields the same Dungeon
+ * object, and the finished dungeon is the generator's return value.
  * @param {number} gridWidth - The total width of the dungeon grid.
  * @param {number} gridLength - The total length of the dungeon grid.
  * @param {number} percentWalls - The probability (0.0 to 1.0) of a cell initially becoming a wall.
  * @param {number} minRoomWidth - The minimum required width for a valid room.
  * @param {number} minRoomLength - The minimum required length for a valid room.
  * @param {string} seed - The string seed for the random number generator.
- * @yields {Dungeon} The current state of the dungeon.
- * @returns {Dungeon} The final state of the dungeon.
+ * @returns {Generator<Dungeon, Dungeon>} Generator that runs one step per next() call.
+ * @throws {TypeError|RangeError} When a numeric argument is missing or out of range.
  */
-export function* createDungeonSteps(
+export function createDungeonSteps(
   gridWidth,
   gridLength,
   percentWalls,
@@ -1327,31 +1484,16 @@ export function* createDungeonSteps(
   minRoomLength,
   seed,
 ) {
-  const passes = Math.floor((Math.sqrt(gridWidth) * Math.sqrt(gridLength)) / 2);
-  const dungeon = new Dungeon(
-    gridWidth,
-    gridLength,
-    percentWalls,
-    minRoomWidth,
-    minRoomLength,
-    seed,
+  return runSteps(
+    new Dungeon(
+      gridWidth,
+      gridLength,
+      percentWalls,
+      minRoomWidth,
+      minRoomLength,
+      seed,
+    ),
   );
-  dungeon.fillRandom();
-  yield dungeon;
-  for (let i = 0; i < passes; i += 1) {
-    dungeon.smoothStep();
-    yield dungeon;
-  }
-  dungeon.createRooms();
-  dungeon.fillRooms();
-  dungeon.createHallways();
-  yield dungeon;
-  for (let i = 0; i < passes; i += 1) {
-    dungeon.smoothStepAroundRooms();
-    yield dungeon;
-  }
-  dungeon.fillWalkable();
-  return dungeon;
 }
 
 /**
@@ -1363,6 +1505,7 @@ export function* createDungeonSteps(
  * @param {number} minRoomLength - The minimum required length for a valid room.
  * @param {string} seed - The string seed for the random number generator.
  * @returns {Dungeon} The final state of the dungeon.
+ * @throws {TypeError|RangeError} When a numeric argument is missing or out of range.
  */
 const createDungeon = (
   gridWidth,
