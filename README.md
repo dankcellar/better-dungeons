@@ -18,6 +18,8 @@ Rooms and hallways follow these rules:
 - `dungeon.roomCenters` holds the tile closest to the middle of each room, and it is always inside that room.
 - If the cave has space for a room of the minimum size, the dungeon has at least one room. If not, `dungeon.rooms` is empty and the whole grid is wall.
 
+With the `doors` option, rooms also get [doors](#doors).
+
 Check out the [better-dungeons interactive demo](https://dankcellar.github.io/better-dungeons/)
 
 [![npm](https://img.shields.io/npm/v/better-dungeons.svg)](https://www.npmjs.com/package/better-dungeons)
@@ -46,7 +48,7 @@ file.end();
 
 ## API
 
-`createDungeon(gridWidth, gridLength, percentWalls, minRoomWidth, minRoomLength, seed)` returns the finished dungeon.
+`createDungeon(gridWidth, gridLength, percentWalls, minRoomWidth, minRoomLength, seed, options)` returns the finished dungeon.
 
 | Argument | Value |
 | --- | --- |
@@ -54,8 +56,9 @@ file.end();
 | `percentWalls` | Chance for a tile to start as a wall, from `0` to `1` |
 | `minRoomWidth`, `minRoomLength` | Smallest room size, 0 or more. Fractions are rounded up |
 | `seed` | Any string or number. The same arguments and seed always give the same dungeon, also when the seed is left out |
+| `options` | Optional object. `{ doors: true }` adds [doors](#doors), which are off by default |
 
-Numbers can also be passed as numeric strings. A missing or out-of-range value throws an error that names the argument.
+Numbers can also be passed as numeric strings. A missing or out-of-range number throws an error that names the argument, and so does an option with the wrong type. To use `options` without a seed, pass `undefined` as the seed.
 
 `createDungeonSteps` takes the same arguments and returns a generator that runs one step at a time, for example to animate the generation:
 
@@ -73,9 +76,33 @@ draw(step.value.grid);
 
 Every step yields the same dungeon object. To keep a history, store `step.value.grid`, because a grid is never changed after it was yielded. The finished dungeon is the return value, so a `for...of` loop does not see it.
 
+### Doors
+
+```js
+const dungeon = createDungeon(100, 100, 0.3, 5, 5, "my seed", { doors: true });
+```
+
+The rooms are the same as without doors. `dungeon.doors` lists the doors where hallways enter a room or lead straight from one room into the next. Hallways that cross the same straight side between two areas share one door. A door stands on the edge between two tiles, so it has no tile value of its own:
+
+| Field | Value |
+| --- | --- |
+| `room` | Index into `dungeon.rooms` of the room the door belongs to |
+| `otherRoom` | Index of the room on the other side, or `-1` for a hallway |
+| `inside` | The one or two tiles of the room at the door |
+| `outside` | The tiles on the other side. `outside[i]` is right next to `inside[i]` |
+
+The rest of every room border counts as a wall, also where two open tiles meet there. In other words, two tiles side by side with different values in `dungeon.roomIndexes` are only connected if a door has one in `inside` and the other at the same position in `outside`. If your game has diagonal steps, allow one only where both ways around the corner are open, or it can slip past a door. Every room can still be reached through the doors without diagonal steps.
+
+Some details of the map differ from the one without doors:
+
+- Hallway tiles that no door leads to become wall.
+- A hallway that runs half inside a room can be one tile wide outside of it.
+- Two rooms, or two hallways, can touch only at a corner. There is never a door at such a spot.
+- A route in `dungeon.paths` can cross the side of a room next to its door, instead of through it.
+
 ## TODO
 
 - Option to prefer more cave or room like features
-- Generate interior walls and doors within rooms
+- Split large rooms with interior walls and doors
 - Better room creation for more negative space
 - Add pre-made rooms

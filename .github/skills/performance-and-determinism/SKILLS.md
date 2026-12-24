@@ -10,6 +10,8 @@
 
 - For the same input arguments and seed, output must be stable.
 - Random calls must happen in consistent order between runs.
+- With every option off, the map of a seed must stay the same.
+- An option that is meant to keep the rooms of a seed must not take random numbers from dungeon.prng.
 - Avoid replacing deterministic sort tie-breakers with unstable logic.
 
 ## Performance Guidance
