@@ -28,6 +28,8 @@ Check out the [better-dungeons interactive demo](https://dankcellar.github.io/be
 npm install better-dungeons
 ```
 
+The package has no dependencies, includes TypeScript types, and runs in Node.js 18 or newer and in browsers. It is an ES module, so load it with `import`.
+
 ## Example
 
 ```js

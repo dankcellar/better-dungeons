@@ -1,24 +1,29 @@
 {
   "name": "better-dungeons",
-  "version": "1.0.0",
+  "version": "6.0.0",
   "description": "A Fast Seedable Procedural Dungeon Generator For Javascript",
   "type": "module",
   "main": "better-dungeons.js",
+  "types": "better-dungeons.d.ts",
   "exports": {
-    ".": "./better-dungeons.js"
+    ".": {
+      "types": "./better-dungeons.d.ts",
+      "default": "./better-dungeons.js"
+    }
   },
   "files": [
     "better-dungeons.js",
+    "better-dungeons.d.ts",
     "utils/"
   ],
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=18.0.0"
   },
   "sideEffects": false,
   "scripts": {
     "build:docs": "esbuild docs/demo-entry.js --bundle --outfile=docs/bundle.js",
     "prepublishOnly": "npm test",
-    "test": "echo \"No tests yet\" && exit 0"
+    "test": "node better-dungeons.js && npm run build:docs"
   },
   "keywords": [
     "dungeon",

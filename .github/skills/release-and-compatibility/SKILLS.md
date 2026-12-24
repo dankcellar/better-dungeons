@@ -21,7 +21,8 @@
 
 - Keep package.json exports and files list aligned with actual shipped files.
 - Keep module type and entry points unchanged unless explicitly requested.
-- Preserve Node engine constraint unless requirements change.
+- Do not raise the Node engine constraint without need. npm silently installs the broken 3.1.1 on Node versions that a newer release excludes.
+- Keep better-dungeons.d.ts aligned with the exports and the output object.
 
 ## Release Safety Checklist
 
