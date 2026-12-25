@@ -10,12 +10,28 @@ export interface Point {
   y: number;
 }
 
+/** Theme of a pre-made room. */
+export type Theme =
+  | "castle"
+  | "garrison"
+  | "crypt"
+  | "temple"
+  | "arcane"
+  | "depths"
+  | "wilds"
+  | "rogues";
+
 export interface DungeonOptions {
   /**
    * Fills the cave with named, pre-made rooms that have doors, columns and inner
    * walls, and that lead from a first room to a final one.
    */
   premadeRooms?: boolean;
+  /**
+   * Gives all pre-made rooms the same theme. By default a map mixes several themes.
+   * A theme also turns premadeRooms on, unless that is set to false.
+   */
+  theme?: Theme | null;
 }
 
 export interface Dungeon {
@@ -33,8 +49,8 @@ export interface Dungeon {
   rooms: Point[][];
   /** Name of each room, or null when it is not a pre-made room. */
   roomNames: (string | null)[];
-  /** Theme of each room, such as "crypt", or null when it is not a pre-made room. */
-  roomThemes: (string | null)[];
+  /** Theme of each room, or null when it is not a pre-made room. */
+  roomThemes: (Theme | null)[];
   /** Same shape as grid: the index into rooms, or -1 outside rooms. */
   roomIndexes: number[][];
   /** The tile closest to the middle of each room, always inside the room and never a door. */

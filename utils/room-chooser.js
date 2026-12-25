@@ -48,18 +48,20 @@ const END_KINDS = ["cells", "living", "store", "vault"];
 const SPECIAL_KINDS = ["gate", "final"];
 
 // How much each reason counts. A name only repeats when all other rooms of its size that
-// suit the place are on the map. The first room is a gate and the last one a final room,
-// even when it has another theme. Everywhere else, a room of another theme is only used
-// when the right theme has no room left, or only gates, final rooms and dead ends in the
-// middle of the way.
+// suit the place are on the map, and then far away if possible. A dead end does not suit
+// the middle of the way. The first room is a gate and the last one a final room, even
+// when it has another theme. They are never used anywhere else, unless there is no other
+// room of the size. A room of another theme is only used when the right theme has no
+// suitable room left.
 const POINTS = {
   REPEATED_NAME: -1000,
+  REPEATED_NAME_NEARBY: -1e6,
   SPECIAL_PLACE: 350,
-  SPECIAL_KIND_ELSEWHERE: -500,
+  SPECIAL_KIND_ELSEWHERE: -1e9,
   THEME: 300,
   MATCHING_THEME: 50,
   THEME_OF_NEIGHBOR: 40,
-  DEAD_END_ON_WAY: -500,
+  DEAD_END_ON_WAY: -1500,
   MISSING_SIDE: -10,
   UNUSED_SIDE: -5,
   PAIR: 9,
@@ -106,9 +108,10 @@ export const isSideRoom = ({ kind }) =>
  *   far.
  * @param {number} useCount - How often the room is on the map.
  * @param {function(): number} random - Returns a number from 0 to 1, without 1.
+ * @param {boolean} [isNearCopy] - True if the same room is already close to the place.
  * @returns {number} Points, higher is better.
  */
-export const rateRoom = (room, place, useCount, random) => {
+export const rateRoom = (room, place, useCount, random, isNearCopy = false) => {
   const { kind } = room;
   const isSpecial = SPECIAL_KINDS.includes(kind);
   const isOnWay = place.role === "way";
@@ -123,6 +126,7 @@ export const rateRoom = (room, place, useCount, random) => {
   const sameKind = place.areaRooms.filter((other) => other.kind === kind);
   const reasons = [
     [POINTS.REPEATED_NAME, useCount],
+    [POINTS.REPEATED_NAME_NEARBY, isNearCopy],
     [POINTS.THEME, room.theme === place.theme],
     [POINTS.MATCHING_THEME, getMatchingThemes(place.theme).includes(room.theme)],
     [POINTS.THEME_OF_NEIGHBOR, sameTheme.length],

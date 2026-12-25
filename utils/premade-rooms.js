@@ -107,14 +107,16 @@ Object.entries(THEMES).forEach(([theme, drawings]) => {
 });
 
 /**
- * Lists all pre-made rooms that have one size.
+ * Lists the pre-made rooms that have one size.
  * @param {number} width - Width of the floor.
  * @param {number} length - Length of the floor.
+ * @param {string | null} theme - The theme of the rooms, or null for all themes.
  * @returns {Array<{name: string, theme: string, kind: string | null, layouts: Array<{size: {width: number, length: number}, rows: string[], entrances: Array<Object>}>}>}
  *   The rooms with a layout for each of their directions.
  */
-const getPremadeRooms = (width, length) => [
-  ...(roomsBySize.get(`${width}x${length}`)?.values() ?? []),
-];
+const getPremadeRooms = (width, length, theme) =>
+  [...(roomsBySize.get(`${width}x${length}`)?.values() ?? [])].filter(
+    (room) => theme === null || room.theme === theme,
+  );
 
 export default getPremadeRooms;

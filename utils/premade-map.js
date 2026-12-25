@@ -62,6 +62,10 @@ const MAX_ROCK_SHARE = 0.38;
 // An entrance for several hallways is as bad as one that is this much further away.
 const SHARED_ENTRANCE_TILES = 8;
 
+// Rooms with the same drawing have at least this many tiles between them. Only a main
+// room can be closer, when there is no other drawing for it.
+const MIN_COPY_DISTANCE = 34;
+
 // How many of the most suitable drawings are tried in every direction for a place.
 const MAX_DRAWINGS = 8;
 
@@ -102,12 +106,14 @@ class PremadeMap {
    * @param {number[][]} cave - Grid of walkable and wall tiles.
    * @param {number} minRoomWidth - The minimum width of a room.
    * @param {number} minRoomLength - The minimum length of a room.
+   * @param {string | null} theme - The theme of all rooms, or null to mix the themes.
    * @param {function(): number} random - Returns a number from 0 to 1, without 1.
    */
-  constructor(cave, minRoomWidth, minRoomLength, random) {
+  constructor(cave, minRoomWidth, minRoomLength, theme, random) {
     this.cave = cave;
     this.minRoomWidth = minRoomWidth;
     this.minRoomLength = minRoomLength;
+    this.theme = theme;
     this.random = random;
     this.length = cave.length;
     this.width = cave[0]?.length ?? 0;
@@ -123,9 +129,14 @@ class PremadeMap {
     this.paths = [];
     this.finder = new RouteFinder(this.width, this.length);
     this.rooms = [];
-    this.useCounts = new Map();
+    // The rooms on the map by their name.
+    this.copies = new Map();
     this.sideRoomsLeft = new Map(
       PREMADE_ROOM_SIZES.map((size) => [size, this.getLimit(size.sideRooms)]),
+    );
+    // The rooms of every size that can be side rooms.
+    this.sideDrawings = new Map(
+      PREMADE_ROOM_SIZES.map((size) => [size, this.getSideDrawings(size)]),
     );
   }
 
@@ -141,11 +152,9 @@ class PremadeMap {
     this.plan = planMap(
       floors,
       { width: this.width, length: this.length },
+      this.theme,
       (theme, kind, { width, length }) =>
-        getPremadeRooms(width, length).some(
-          (room) =>
-            (theme === null || room.theme === theme) && room.kind === kind,
-        ),
+        getPremadeRooms(width, length, theme).some((room) => room.kind === kind),
       this.random,
     );
     this.plan.order.forEach((index) => {
@@ -227,7 +236,7 @@ class PremadeMap {
    * Lists the floors that a room of one size can have: upright and on its side.
    * @param {{short: number, long: number}} size - One of PREMADE_ROOM_SIZES.
    * @returns {Array<{width: number, length: number}>} The floors that are not smaller
-   *   than the minimum room size.
+   *   than the minimum room size and that have a drawing.
    */
   getFloorSizes({ short, long }) {
     const sizes = [{ width: short, length: long }];
@@ -236,7 +245,9 @@ class PremadeMap {
     }
     return sizes.filter(
       ({ width, length }) =>
-        width >= this.minRoomWidth && length >= this.minRoomLength,
+        width >= this.minRoomWidth &&
+        length >= this.minRoomLength &&
+        getPremadeRooms(width, length, this.theme).length > 0,
     );
   }
 
@@ -326,16 +337,22 @@ class PremadeMap {
 
   /**
    * Finds the pre-made rooms that suit a place best.
-   * @param {{width: number, length: number}} floor - The floor.
+   * @param {{x: number, y: number, width: number, length: number}} floor - The floor.
    * @param {Object} place - The place, see rateRoom().
    * @returns {Array<{drawing: Object, points: number}>} A few rooms from
    *   getPremadeRooms() with their points, best first.
    */
-  rateDrawings({ width, length }, place) {
-    return getPremadeRooms(width, length)
+  rateDrawings(floor, place) {
+    return getPremadeRooms(floor.width, floor.length, this.theme)
       .map((drawing) => ({
         drawing,
-        points: rateRoom(drawing, place, this.getUseCount(drawing), this.random),
+        points: rateRoom(
+          drawing,
+          place,
+          this.getUseCount(drawing),
+          this.random,
+          this.isNearCopy(drawing, floor),
+        ),
       }))
       .sort((a, b) => b.points - a.points)
       .slice(0, MAX_DRAWINGS);
@@ -347,11 +364,22 @@ class PremadeMap {
    * @returns {number} The number of times.
    */
   getUseCount({ name }) {
-    return this.useCounts.get(name) ?? 0;
+    return this.copies.get(name)?.length ?? 0;
   }
 
   /**
-   * Creates a room that is on the map, and counts its name as used.
+   * Tells if a pre-made room is already on the map close to a floor.
+   * @param {{name: string}} drawing - A room from getPremadeRooms().
+   * @param {{x: number, y: number, width: number, length: number}} floor - The floor.
+   * @returns {boolean} True if it is.
+   */
+  isNearCopy({ name }, floor) {
+    const copies = this.copies.get(name) ?? [];
+    return copies.some((copy) => getGap(copy.floor, floor) < MIN_COPY_DISTANCE);
+  }
+
+  /**
+   * Creates a room that is on the map, and remembers it as a copy of its drawing.
    * @param {{name: string, kind: string | null, theme: string}} drawing - A room from
    *   getPremadeRooms().
    * @param {{rows: string[]}} layout - One of its layouts.
@@ -362,9 +390,7 @@ class PremadeMap {
    */
   createRoom(drawing, { rows }, entrances, floor, area) {
     const { name, kind, theme } = drawing;
-    this.useCounts.set(name, this.getUseCount(drawing) + 1);
-    // ways: the entrance for the hallway to each other room, by the index of the room.
-    return {
+    const room = {
       name,
       kind,
       theme,
@@ -373,8 +399,11 @@ class PremadeMap {
       rows,
       entrances,
       doors: [],
+      // The entrance for the hallway to each other room, by the index of the room.
       ways: new Map(),
     };
+    this.copies.set(name, [...(this.copies.get(name) ?? []), room]);
+    return room;
   }
 
   /**
@@ -621,25 +650,35 @@ class PremadeMap {
     const options = PREMADE_ROOM_SIZES.filter(
       (size) => this.sideRoomsLeft.get(size) > 0,
     ).flatMap((size) =>
-      this.getSideDrawings(size)
+      this.getLeastUsed(this.sideDrawings.get(size))
         .filter((drawing) => drawing.theme === theme && isSuitable(drawing))
         .map((drawing) => ({
           size,
           drawing,
           // Large rooms come first, because small ones fit in more places.
-          points: rateRoom(drawing, place, 0, this.random) + size.short,
+          points:
+            rateRoom(drawing, place, this.getUseCount(drawing), this.random) +
+            size.short,
         })),
     );
     options.sort((a, b) => b.points - a.points);
 
+    // Many drawings have an entrance in the same place, so each result is kept.
+    const knownFloors = new Map();
+    const findFloors = (entrance, { width, length }) => {
+      const [{ x, y }] = entrance.cells;
+      const key = `${width},${length},${x},${y},${entrance.cells.length}`;
+      if (!knownFloors.has(key)) {
+        knownFloors.set(key, getFloors(entrance, { width, length }));
+      }
+      return knownFloors.get(key);
+    };
     return options.some(({ size, drawing }) => {
       const places = drawing.layouts.flatMap((layout) =>
         layout.entrances.flatMap((entrance, index) =>
-          getFloors(entrance, layout.size).map((floor) => ({
-            layout,
-            index,
-            floor,
-          })),
+          findFloors(entrance, layout.size)
+            .filter((floor) => !this.isNearCopy(drawing, floor))
+            .map((floor) => ({ layout, index, floor })),
         ),
       );
       if (places.length === 0) {
@@ -657,7 +696,7 @@ class PremadeMap {
   }
 
   /**
-   * Lists the rooms of a size that can be side rooms and are on the map the least.
+   * Lists the rooms of a size that can be side rooms.
    * @param {{short: number, long: number}} size - One of PREMADE_ROOM_SIZES.
    * @returns {Array<Object>} Rooms like the ones from getPremadeRooms(), with the
    *   layouts for a floor that is upright or on its side.
@@ -665,7 +704,7 @@ class PremadeMap {
   getSideDrawings(size) {
     const drawings = new Map();
     this.getFloorSizes(size)
-      .flatMap(({ width, length }) => getPremadeRooms(width, length))
+      .flatMap(({ width, length }) => getPremadeRooms(width, length, this.theme))
       .filter(isSideRoom)
       .forEach((drawing) => {
         const layouts = drawings.get(drawing.name)?.layouts ?? [];
@@ -674,9 +713,18 @@ class PremadeMap {
           layouts: [...layouts, ...drawing.layouts],
         });
       });
-    const all = [...drawings.values()];
-    const leastUses = Math.min(...all.map((drawing) => this.getUseCount(drawing)));
-    return all.filter((drawing) => this.getUseCount(drawing) === leastUses);
+    return [...drawings.values()];
+  }
+
+  /**
+   * Finds the rooms that are on the map the least.
+   * @param {Array<Object>} drawings - Rooms from getSideDrawings().
+   * @returns {Array<Object>} Some of these rooms.
+   */
+  getLeastUsed(drawings) {
+    const uses = drawings.map((drawing) => this.getUseCount(drawing));
+    const leastUses = Math.min(...uses);
+    return drawings.filter((_, index) => uses[index] === leastUses);
   }
 
   /**
@@ -1031,12 +1079,13 @@ class PremadeMap {
  * @param {number[][]} cave - Grid of walkable and wall tiles.
  * @param {number} minRoomWidth - The minimum width of a room.
  * @param {number} minRoomLength - The minimum length of a room.
+ * @param {string | null} theme - The theme of all rooms, or null to mix the themes.
  * @param {function(): number} random - Returns a number from 0 to 1, without 1.
  * @returns {{grid: number[][], rooms: Array<Array<{x: number, y: number}>>, roomNames: string[], roomThemes: string[], paths: Array<Array<{x: number, y: number}>>, mainPath: number[]} | null}
  *   The parts of the finished dungeon, or null when no pre-made room fits.
  */
-const createPremadeMap = (cave, minRoomWidth, minRoomLength, random) => {
-  const map = new PremadeMap(cave, minRoomWidth, minRoomLength, random);
+const createPremadeMap = (cave, minRoomWidth, minRoomLength, theme, random) => {
+  const map = new PremadeMap(cave, minRoomWidth, minRoomLength, theme, random);
   if (!map.create()) {
     return null;
   }

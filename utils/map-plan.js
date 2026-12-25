@@ -6,8 +6,8 @@ import { getGap } from "./tiles.js";
 // Small rooms next to them join later.
 const MIN_AREA_ROOMS = 5;
 
-// Every room with at most this many tiles between its floor and the edge of the map can
-// be the first one.
+// The first room has at most this many tiles between its floor and the edge of the map,
+// if possible. It can be this much further away when it has space for a gate.
 const MAX_EDGE_DISTANCE = 8;
 
 // The final room is one of the largest rooms that suit it. This is their share.
@@ -40,13 +40,11 @@ const getLowest = (items, getValue) => {
  * Finds the rooms that can be the final one: some of the largest that suit it. The
  * largest of all is only the final room on some maps, so it can also be something else.
  * @param {Array<Object>} floors - Floors of the rooms, from the largest to the smallest.
- * @param {function(string | null, string, Object): boolean} hasRoom - See planMap().
+ * @param {function(Object): boolean} canBeFinal - Tells if a final room fits on a floor.
  * @returns {number[]} Indexes of one or more rooms.
  */
-const findFinalRooms = (floors, hasRoom) => {
-  const suitable = [...floors.keys()].filter((room) =>
-    hasRoom(null, "final", floors[room]),
-  );
+const findFinalRooms = (floors, canBeFinal) => {
+  const suitable = [...floors.keys()].filter((room) => canBeFinal(floors[room]));
   return suitable.length === 0
     ? [0]
     : suitable.slice(0, Math.ceil(suitable.length * FINAL_ROOM_SHARE));
@@ -114,15 +112,17 @@ const walk = (joined, start) => {
 };
 
 /**
- * Picks a room near the edge of the map that is far away from the final room.
+ * Picks a room near the edge of the map that is far away from the final room. It has
+ * space for a gate, if there is such a room close enough to the edge.
  * @param {Array<Object>} floors - Floors of the rooms.
  * @param {Array<Array<number>>} joined - Result of joinRooms().
  * @param {number} final - Index of the final room.
  * @param {{width: number, length: number}} map - Size of the map.
+ * @param {function(Object): boolean} canBeGate - Tells if a gate fits on a floor.
  * @param {function(): number} random - Returns a number from 0 to 1, without 1.
  * @returns {number} Index of the start room.
  */
-const findStart = (floors, joined, final, map, random) => {
+const findStart = (floors, joined, final, map, canBeGate, random) => {
   const { order, parents } = walk(joined, final);
   const distances = floors.map(() => 0);
   order.slice(1).forEach((room) => {
@@ -133,13 +133,16 @@ const findStart = (floors, joined, final, map, random) => {
       (width + length) / 2;
   });
   const farthest = Math.max(...distances);
-  const far = order.filter((room) => distances[room] >= 0.75 * farthest);
   const getEdgeDistance = ({ x, y, width, length }) =>
     Math.min(x, y, map.width - x - width, map.length - y - length);
-  return pick(
-    getLowest(far, (room) => Math.max(MAX_EDGE_DISTANCE, getEdgeDistance(floors[room]))),
-    random,
-  );
+  // Lower is better. A room that is not among the farthest ones is only used when it is
+  // closer to the edge or has space for a gate.
+  const rate = (room) =>
+    Math.max(MAX_EDGE_DISTANCE, getEdgeDistance(floors[room])) +
+    (canBeGate(floors[room]) ? 0 : MAX_EDGE_DISTANCE) +
+    (distances[room] >= 0.75 * farthest ? 0 : 1);
+  const far = order.filter((room) => distances[room] >= 0.5 * farthest);
+  return pick(getLowest(far, rate), random);
 };
 
 /**
@@ -272,15 +275,17 @@ const chooseLoops = (floors, joined, progress, final, random) => {
  * @param {Array<{x: number, y: number, width: number, length: number}>} floors -
  *   Floors of the rooms, from the largest to the smallest.
  * @param {{width: number, length: number}} map - Size of the map.
+ * @param {string | null} theme - The theme of all rooms, or null to mix the themes.
  * @param {function(string | null, string, Object): boolean} hasRoom - Tells if a
  *   theme, or any theme for null, has a room of a kind that fits on a floor.
  * @param {function(): number} random - Returns a number from 0 to 1, without 1.
  * @returns {Object} The plan.
  */
-const planMap = (floors, map, hasRoom, random) => {
-  const final = pick(findFinalRooms(floors, hasRoom), random);
+const planMap = (floors, map, theme, hasRoom, random) => {
+  const canBe = (kind) => (floor) => hasRoom(theme, kind, floor);
+  const final = pick(findFinalRooms(floors, canBe("final")), random);
   const joined = joinRooms(floors, final);
-  const start = findStart(floors, joined, final, map, random);
+  const start = findStart(floors, joined, final, map, canBe("gate"), random);
   const { order, parents } = walk(joined, start);
 
   const mainPath = [final];
@@ -298,14 +303,17 @@ const planMap = (floors, map, hasRoom, random) => {
     { area: areas[start], kind: "gate", floor: floors[start] },
     { area: areas[final], kind: "final", floor: floors[final] },
   ];
-  const countMissing = (theme, area) =>
+  const countMissing = (areaTheme, area) =>
     specialRooms.filter(
-      (room) => room.area === area && !hasRoom(theme, room.kind, room.floor),
+      (room) => room.area === area && !hasRoom(areaTheme, room.kind, room.floor),
     ).length;
-  const choices = Array.from({ length: THEME_TRIES }, () =>
-    chooseThemes(areaParents, areas[final], countMissing, random),
-  );
-  const [themes] = getLowest(choices, (choice) =>
+  const choices =
+    theme === null
+      ? Array.from({ length: THEME_TRIES }, () =>
+          chooseThemes(areaParents, areas[final], countMissing, random),
+        )
+      : [areaParents.map(() => theme)];
+  const [areaThemes] = getLowest(choices, (choice) =>
     choice.map(countMissing).reduce((a, b) => a + b),
   );
   const loops = chooseLoops(floors, joined, progress, final, random);
@@ -325,7 +333,7 @@ const planMap = (floors, map, hasRoom, random) => {
     progress,
     // Index of the area and theme of every room.
     areas,
-    themes: areas.map((area) => themes[area]),
+    themes: areas.map((area) => areaThemes[area]),
   };
 };
 
