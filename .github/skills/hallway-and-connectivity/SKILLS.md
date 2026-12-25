@@ -31,9 +31,9 @@
 
 - Hallways between pre-made rooms use RouteFinder instead of the A* pathfinders. A route is a list of square blocks, 3x3 along the main path and 2x2 elsewhere. It may dig through rock, which only costs more than open cave.
 - They never open a room, except at an entrance. The spacing between main rooms always leaves space for a hallway, so every room can be reached. A side room that is added before the hallways keeps the same spacing.
-- A hallway keeps away from other hallways, so that no main room can be skipped. It only joins them when there is no other short route.
+- A hallway of the main path keeps away from other hallways, so it leads from room to room. It only joins them when a room has no free entrance or when there is no other short route. Loops can still offer a way around some rooms.
 - An entrance stays a wall until something leads to it.
-- Two doors to hallways are never close to each other.
+- A door to a hallway is never close to a door of another room, because that looks like an airlock.
 
 ## Typical Pitfalls
 

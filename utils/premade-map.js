@@ -1,14 +1,16 @@
-import { TILE, getRoomGrid } from "./tiles.js";
+import { TILE, getGap, getRoomGrid } from "./tiles.js";
 import openCornerGaps from "./corner-gaps.js";
 import planMap from "./map-plan.js";
+import pick from "./pick.js";
 import getPremadeRooms from "./premade-rooms.js";
 import { isPair, isSideRoom, rateRoom } from "./room-chooser.js";
 import RouteFinder from "./route-finder.js";
 
 // Sizes of the pre-made rooms without their outer walls. The sides are Fibonacci
-// numbers, and the largest room is a golden rectangle. For every 10,000 tiles, up to
-// mainRooms rooms of a size are joined by hallways, and up to sideRooms are attached
-// to another room or to the side of a hallway.
+// numbers, and the largest room is a golden rectangle. For every 10,000 tiles there are
+// up to mainRooms rooms of a size that hallways lead to. When not all of them fit,
+// smaller rooms take their place. Up to sideRooms rooms are attached to another room or
+// to the side of a hallway.
 const PREMADE_ROOM_SIZES = [
   { short: 13, long: 21, mainRooms: 1, sideRooms: 0 },
   { short: 13, long: 13, mainRooms: 3, sideRooms: 0 },
@@ -34,13 +36,13 @@ const MAIN_ROOM_SPACING = 5;
 // Cost of a hallway for each block along its route.
 const ROUTE_COST = { HALLWAY: 1, CAVE: 3, ROCK: 5 };
 
-// The highest cost of a hallway that keeps away from others, before it joins them
-// instead, and of an extra hallway that adds a loop.
-const MAX_SEPARATE_COST = 233;
-const MAX_LOOP_COST = 144;
+// How much more than the direct way a route can cost: while a better one can still be
+// found, and before the hallway joins others instead.
+const SHORT_DETOUR = 55;
+const LONG_DETOUR = 144;
 
-// Doors to hallways that are closer than this would look like an airlock.
-const MIN_DOOR_DISTANCE = 8;
+// Doors of two rooms that are closer than this would look like an airlock.
+const MIN_DOOR_DISTANCE = 10;
 
 // Values for the tiles of rooms, which no hallway can use.
 const RESERVED = { FLOOR: 1, OUTER_WALL: 2 };
@@ -110,9 +112,13 @@ class PremadeMap {
     this.grid = cave.map((row) => row.slice());
     // One of RESERVED for every tile of a room, or 0.
     this.reserved = new Uint8Array(this.width * this.length);
-    // Index in this.hallways plus 1 for every tile of a hallway, or 0.
-    this.hallwayAt = new Int32Array(this.width * this.length);
+    // The hallways of the plan.
     this.hallways = [];
+    // Index in this.hallways plus 1 for every tile of these hallways, or 0.
+    this.hallwayAt = new Int32Array(this.width * this.length);
+    // Tiles of every hallway and of the entrance of every side room.
+    this.paths = [];
+    this.finder = new RouteFinder(this.width, this.length);
     this.rooms = [];
     this.useCounts = new Map();
     this.sideRoomsLeft = new Map(
@@ -171,16 +177,6 @@ class PremadeMap {
   }
 
   /**
-   * Picks a random item of a list.
-   * @template T
-   * @param {T[]} items - A list that is not empty.
-   * @returns {T} One of the items.
-   */
-  pick(items) {
-    return items[Math.floor(this.random() * items.length)];
-  }
-
-  /**
    * Chooses random places for the main rooms in the open cave, from the largest size
    * to the smallest.
    * @returns {Array<{x: number, y: number, width: number, length: number}>} Floors.
@@ -204,11 +200,11 @@ class PremadeMap {
 
     // Smaller rooms take the place of larger ones that do not fit.
     let roomsLeft = 0;
-    PREMADE_ROOM_SIZES.forEach(({ short, long, mainRooms }) => {
-      const spots = this.getOpenSpots(short, long).concat(
-        short === long ? [] : this.getOpenSpots(long, short),
+    PREMADE_ROOM_SIZES.forEach((size) => {
+      const spots = this.getFloorSizes(size).flatMap((floor) =>
+        this.getOpenSpots(floor),
       );
-      roomsLeft += this.getLimit(mainRooms);
+      roomsLeft += this.getLimit(size.mainRooms);
       while (roomsLeft > 0 && spots.length > 0) {
         const index = Math.floor(this.random() * spots.length);
         const spot = spots[index];
@@ -225,17 +221,30 @@ class PremadeMap {
   }
 
   /**
-   * Finds every place in the open cave for a floor of one size.
-   * @param {number} width - Width of the floor.
-   * @param {number} length - Length of the floor.
-   * @returns {Array<{x: number, y: number, width: number, length: number}>} The
-   *   places. None when the size is smaller than the minimum room size.
+   * Lists the floors that a room of one size can have: upright and on its side.
+   * @param {{short: number, long: number}} size - One of PREMADE_ROOM_SIZES.
+   * @returns {Array<{width: number, length: number}>} The floors that are not smaller
+   *   than the minimum room size.
    */
-  getOpenSpots(width, length) {
-    const spots = [];
-    if (width < this.minRoomWidth || length < this.minRoomLength) {
-      return spots;
+  getFloorSizes({ short, long }) {
+    const sizes = [{ width: short, length: long }];
+    if (short !== long) {
+      sizes.push({ width: long, length: short });
     }
+    return sizes.filter(
+      ({ width, length }) =>
+        width >= this.minRoomWidth && length >= this.minRoomLength,
+    );
+  }
+
+  /**
+   * Finds every place in the open cave for a floor of one size.
+   * @param {{width: number, length: number}} floor - A floor from getFloorSizes().
+   * @returns {Array<{x: number, y: number, width: number, length: number}>} The
+   *   places.
+   */
+  getOpenSpots({ width, length }) {
+    const spots = [];
     // A hallway has to fit past the room, or it could cut the map in two.
     const hasWayAround = (start, size, gridSize) =>
       start >= HALLWAY_SPACING || start + size <= gridSize - HALLWAY_SPACING;
@@ -272,17 +281,18 @@ class PremadeMap {
     const { mainPath, joined, areas, themes } = this.plan;
     const floor = floors[index];
     const step = mainPath.indexOf(index);
-    const roles = new Map([
-      [-1, null],
-      [0, "gate"],
-      [mainPath.length - 1, "final"],
-    ]);
+    let role = step === -1 ? null : "way";
+    if (step === mainPath.length - 1) {
+      role = "final";
+    } else if (step === 0) {
+      role = "gate";
+    }
     const place = {
       theme: themes[index],
-      role: roles.has(step) ? roles.get(step) : "way",
+      role,
       wayCount: joined[index].length,
       neighbors: joined[index].flatMap((other) => this.rooms[other] ?? []),
-      area: this.rooms.filter((room) => room?.area === areas[index]),
+      areaRooms: this.rooms.filter((room) => room?.area === areas[index]),
     };
     // The entrances where the hallways should end, or the floors of rooms that have
     // no drawing yet.
@@ -294,7 +304,7 @@ class PremadeMap {
     });
     const options = this.rateDrawings(floor, place).flatMap(({ drawing, points }) =>
       drawing.layouts.map((layout) => {
-        const entrances = this.getEntrances(layout, floor);
+        const entrances = this.placeEntrances(layout, floor);
         const { tiles, matches } = this.matchEntrances(entrances, targets, floor);
         const total = points - tiles + this.random();
         return { drawing, layout, entrances, matches, points: total };
@@ -342,7 +352,7 @@ class PremadeMap {
    * @param {{name: string, kind: string | null, theme: string}} drawing - A room from
    *   getPremadeRooms().
    * @param {{rows: string[]}} layout - One of its layouts.
-   * @param {Array<Object>} entrances - Entrances from getEntrances().
+   * @param {Array<Object>} entrances - Entrances from placeEntrances().
    * @param {{x: number, y: number, width: number, length: number}} floor - Its floor.
    * @param {number} area - Index of its area.
    * @returns {Object} The room.
@@ -351,7 +361,17 @@ class PremadeMap {
     const { name, kind, theme } = drawing;
     this.useCounts.set(name, this.getUseCount(drawing) + 1);
     // ways: the entrance for the hallway to each other room, by the index of the room.
-    return { name, kind, theme, area, floor, rows, entrances, ways: new Map() };
+    return {
+      name,
+      kind,
+      theme,
+      area,
+      floor,
+      rows,
+      entrances,
+      doors: [],
+      ways: new Map(),
+    };
   }
 
   /**
@@ -364,7 +384,7 @@ class PremadeMap {
    *   is reachable when the landing is not too close to the edge of the map, planned
    *   when a hallway should lead to it, and used when something leads to it.
    */
-  getEntrances({ entrances }, floor) {
+  placeEntrances({ entrances }, floor) {
     return entrances.map(({ cells, dx, dy, isDoor }) => {
       const placedCells = cells.map(({ x, y }) => ({
         x: floor.x - 1 + x,
@@ -401,11 +421,12 @@ class PremadeMap {
 
   /**
    * Chooses the entrance for the way to each of the joined rooms.
-   * @param {Array<Object>} entrances - Entrances from getEntrances().
+   * @param {Array<Object>} entrances - Entrances from placeEntrances().
    * @param {Array<Object>} targets - Floors of the joined rooms.
    * @param {{width: number, length: number}} floor - Floor of the room.
-   * @returns {{tiles: number, matches: Array<Object>}} The least number of tiles that
-   *   the hallways cross, and their entrances. Infinity when no entrance can be used.
+   * @returns {{tiles: number, matches: Array<Object>}} About how many tiles the
+   *   hallways cross, with extra ones for detours and shared entrances, and the
+   *   entrances. Infinity when no entrance can be used.
    */
   matchEntrances(entrances, targets, { width, length }) {
     const reachable = entrances.filter(({ isReachable }) => isReachable);
@@ -464,21 +485,21 @@ class PremadeMap {
    * a prison.
    */
   addSideRoomsToRooms() {
-    const queue = [...this.plan.order];
+    const queue = this.plan.order.map((index) => this.rooms[index]);
     // The list grows while it is read, because a side room can have one as well.
     for (let i = 0; i < queue.length; i += 1) {
-      const room = this.rooms[queue[i]];
-      room.entrances
-        .filter(({ isReachable, isPlanned, isUsed }) => isReachable && !isPlanned && !isUsed)
+      const room = queue[i];
+      this.getFreeEntrances(room)
+        .filter(({ isPlanned }) => !isPlanned)
         .forEach((entrance) => {
           const isAttached = this.addSideRoom(
-            [queue[i]],
+            [room],
             ({ kind }) => isPair(kind, room.kind),
             (other, size) => this.getFloorsAtEntrance(entrance, other, size, room),
             entrance,
           );
           if (isAttached) {
-            queue.push(this.rooms.length - 1);
+            queue.push(this.rooms[this.rooms.length - 1]);
           }
         });
     }
@@ -575,8 +596,8 @@ class PremadeMap {
 
   /**
    * Attaches the side room that suits a place best, if one fits.
-   * @param {number[]} neighborIndexes - Indexes of the rooms next to it. The first
-   *   one tells its area.
+   * @param {Array<Object>} neighbors - The rooms next to it. The first one tells its
+   *   area.
    * @param {function(Object): boolean} isSuitable - Tells if a room from
    *   getPremadeRooms() can be used.
    * @param {function(Object, Object): Array<Object>} getFloors - Lists the floors
@@ -585,15 +606,14 @@ class PremadeMap {
    *   doorway. Without one, the side room is at a hallway.
    * @returns {boolean} True if a side room was added.
    */
-  addSideRoom(neighborIndexes, isSuitable, getFloors, sharedEntrance = null) {
-    const neighbors = neighborIndexes.map((index) => this.rooms[index]);
+  addSideRoom(neighbors, isSuitable, getFloors, sharedEntrance = null) {
     const { theme, area } = neighbors[0];
     const place = {
       theme,
       role: null,
       wayCount: 1,
       neighbors,
-      area: this.rooms.filter((room) => room.area === area),
+      areaRooms: this.rooms.filter((room) => room.area === area),
     };
     const options = PREMADE_ROOM_SIZES.filter(
       (size) => this.sideRoomsLeft.get(size) > 0,
@@ -610,9 +630,9 @@ class PremadeMap {
     options.sort((a, b) => b.points - a.points);
 
     return options.some(({ size, drawing }) => {
-      const places = drawing.variants.flatMap(({ width, length, layout }) =>
+      const places = drawing.layouts.flatMap((layout) =>
         layout.entrances.flatMap((entrance, index) =>
-          getFloors(entrance, { width, length }).map((floor) => ({
+          getFloors(entrance, layout.size).map((floor) => ({
             layout,
             index,
             floor,
@@ -622,13 +642,13 @@ class PremadeMap {
       if (places.length === 0) {
         return false;
       }
-      const { layout, index, floor } = this.pick(places);
-      const entrances = this.getEntrances(layout, floor);
+      const { layout, index, floor } = pick(places, this.random);
+      const entrances = this.placeEntrances(layout, floor);
       const entrance = entrances[index];
       this.rooms.push(this.createRoom(drawing, layout, entrances, floor, area));
       this.drawRoom(this.rooms[this.rooms.length - 1]);
       this.sideRoomsLeft.set(size, this.sideRoomsLeft.get(size) - 1);
-      this.openSideRoom(entrance, sharedEntrance, neighborIndexes);
+      this.openSideRoom(entrance, sharedEntrance);
       return true;
     });
   }
@@ -636,33 +656,20 @@ class PremadeMap {
   /**
    * Lists the rooms of a size that can be side rooms and are on the map the least.
    * @param {{short: number, long: number}} size - One of PREMADE_ROOM_SIZES.
-   * @returns {Array<{name: string, theme: string, kind: string | null, layouts: Array<Object>, variants: Array<{width: number, length: number, layout: Object}>}>}
-   *   The rooms, with the layouts for a floor that is upright or lies on its side.
+   * @returns {Array<Object>} Rooms like the ones from getPremadeRooms(), with the
+   *   layouts for a floor that is upright or on its side.
    */
-  getSideDrawings({ short, long }) {
+  getSideDrawings(size) {
     const drawings = new Map();
-    [
-      { width: short, length: long },
-      { width: long, length: short },
-    ]
-      .slice(short === long ? 1 : 0)
-      .filter(
-        ({ width, length }) =>
-          width >= this.minRoomWidth && length >= this.minRoomLength,
-      )
-      .forEach(({ width, length }) => {
-        getPremadeRooms(width, length)
-          .filter(isSideRoom)
-          .forEach((drawing) => {
-            const { variants } = drawings.get(drawing.name) ?? { variants: [] };
-            drawings.set(drawing.name, {
-              ...drawing,
-              variants: [
-                ...variants,
-                ...drawing.layouts.map((layout) => ({ width, length, layout })),
-              ],
-            });
-          });
+    this.getFloorSizes(size)
+      .flatMap(({ width, length }) => getPremadeRooms(width, length))
+      .filter(isSideRoom)
+      .forEach((drawing) => {
+        const layouts = drawings.get(drawing.name)?.layouts ?? [];
+        drawings.set(drawing.name, {
+          ...drawing,
+          layouts: [...layouts, ...drawing.layouts],
+        });
       });
     const all = [...drawings.values()];
     const leastUses = Math.min(...all.map((drawing) => this.getUseCount(drawing)));
@@ -674,9 +681,8 @@ class PremadeMap {
    * @param {Object} entrance - Its entrance.
    * @param {Object | null} sharedEntrance - The entrance of the room next to it, or
    *   null when the side room is at a hallway.
-   * @param {number[]} neighborIndexes - Indexes of the rooms next to it.
    */
-  openSideRoom(entrance, sharedEntrance, neighborIndexes) {
+  openSideRoom(entrance, sharedEntrance) {
     entrance.isUsed = true;
     if (sharedEntrance !== null) {
       sharedEntrance.isUsed = true;
@@ -691,39 +697,51 @@ class PremadeMap {
     entrance.cells.forEach(({ x, y }) => {
       this.grid[y][x] = TILE.HALLWAY;
     });
-    this.hallways.push({
-      rooms: [this.rooms.length - 1, ...neighborIndexes],
-      cells:
-        sharedEntrance === null
-          ? [...entrance.cells, ...entrance.landing]
-          : entrance.cells,
-      blocks: [],
-    });
+    this.paths.push(
+      sharedEntrance === null
+        ? [...entrance.cells, ...entrance.landing]
+        : entrance.cells,
+    );
   }
 
   /**
-   * Carves the hallways of the plan. Every hallway along the main path leads from
-   * one room to the next without touching another hallway, so all of these rooms lie
-   * on the way. Other hallways can also start at a hallway of the room before.
+   * Carves the hallways of the plan. A hallway along the main path keeps away from
+   * other hallways, so it leads from room to room. It only joins them when a room has
+   * no free entrance or when there is no other short route.
    */
   carveHallways() {
     const { mainPath, order, parents, loops, progress } = this.plan;
-    const finder = new RouteFinder(this.width, this.length);
+    const final = mainPath[mainPath.length - 1];
     const isAtRoom = (hallway, room) => hallway.rooms.includes(room);
+    // Carves the first hallway of a list that has a route.
+    const addFirst = (from, to, choices) =>
+      choices.some((options) => this.addHallway(from, to, options));
+    const joinOthers = { maxDetour: Infinity, canTouch: () => true };
 
     mainPath.slice(1).forEach((to, step) => {
       const from = mainPath[step];
-      const isDeadEnd = this.getFreeEntrances(from).length === 0;
-      const canStartAt = (hallway) => isDeadEnd && isAtRoom(hallway, from);
-      if (!this.addHallway(finder, from, to, MAIN_HALLWAY_WIDTH, canStartAt)) {
-        this.addHallwayAnywhere(finder, from, to, canStartAt);
-      }
+      const hasFreeEntrance = this.getFreeEntrances(this.rooms[from]).length > 0;
+      const canStartAt = (hallway) => !hasFreeEntrance && isAtRoom(hallway, from);
+      const planned = { canStartAt, isPlanned: true, maxDetour: SHORT_DETOUR };
+      addFirst(from, to, [
+        { ...planned, size: MAIN_HALLWAY_WIDTH },
+        planned,
+        { canStartAt, size: MAIN_HALLWAY_WIDTH },
+        { canStartAt },
+        { canStartAt, ...joinOthers },
+      ]);
     });
     order.slice(mainPath.length).forEach((to) => {
       const from = parents[to];
-      this.addHallwayAnywhere(finder, from, to, (hallway) =>
-        isAtRoom(hallway, from),
-      );
+      const canStartAt = (hallway) => isAtRoom(hallway, from);
+      const isBeforeFinal = (hallway) =>
+        canStartAt(hallway) && !isAtRoom(hallway, final);
+      addFirst(from, to, [
+        // The way to the final room should not lead to other rooms as well.
+        { canStartAt: isBeforeFinal },
+        { canStartAt },
+        { canStartAt, ...joinOthers },
+      ]);
     });
     loops.forEach(({ from, to }) => {
       // It can start at a hallway, but not at one that would skip more of the main path
@@ -732,17 +750,13 @@ class PremadeMap {
       const isBetween = (room) =>
         progress[room] >= steps[0] && progress[room] <= steps[1];
       const addLoop = (start, end) =>
-        this.addHallway(
-          finder,
-          start,
-          end,
-          HALLWAY_WIDTH,
-          (hallway) =>
+        this.addHallway(start, end, {
+          canStartAt: (hallway) =>
             isAtRoom(hallway, start) &&
             !isAtRoom(hallway, end) &&
             hallway.rooms.every(isBetween),
-          MAX_LOOP_COST,
-        );
+          maxDetour: SHORT_DETOUR,
+        });
       if (!addLoop(from, to)) {
         addLoop(to, from);
       }
@@ -750,79 +764,63 @@ class PremadeMap {
   }
 
   /**
-   * Carves a hallway of the usual width. If there is no short route without touching
-   * other hallways, it joins them.
-   * @param {RouteFinder} finder - The route finder.
-   * @param {number} from - Index of the room where it starts.
-   * @param {number} to - Index of the room where it ends.
-   * @param {function(Object): boolean} canStartAt - Tells if it can start at a
-   *   hallway.
-   */
-  addHallwayAnywhere(finder, from, to, canStartAt) {
-    if (!this.addHallway(finder, from, to, HALLWAY_WIDTH, canStartAt)) {
-      this.addHallway(
-        finder,
-        from,
-        to,
-        HALLWAY_WIDTH,
-        canStartAt,
-        Infinity,
-        () => true,
-      );
-    }
-  }
-
-  /**
-   * Lists the entrances of a room that a hallway can still lead to.
-   * @param {number} room - Index of the room.
-   * @returns {Array<Object>} Entrances from getEntrances().
+   * Lists the entrances of a room that a hallway or a side room can still use.
+   * @param {Object} room - The room.
+   * @returns {Array<Object>} Entrances from placeEntrances().
    */
   getFreeEntrances(room) {
-    return this.rooms[room].entrances.filter(
+    return room.entrances.filter(
       ({ isReachable, isUsed }) => isReachable && !isUsed,
     );
   }
 
   /**
    * Carves the cheapest hallway from one room to a free entrance of another one.
-   * @param {RouteFinder} finder - The route finder.
    * @param {number} from - Index of the room where it starts, at a free entrance or at
    *   a hallway.
    * @param {number} to - Index of the room where it ends.
-   * @param {number} size - Width of the hallway.
-   * @param {function(Object): boolean} canStartAt - Tells if it can start at a
+   * @param {Object} options - The options.
+   * @param {number} [options.size] - Width of the hallway.
+   * @param {boolean} [options.isPlanned] - True to only use the two entrances that
+   *   were chosen for this hallway.
+   * @param {function(Object): boolean} options.canStartAt - Tells if it can start at a
    *   hallway.
-   * @param {number} [maxCost] - Highest cost of the route.
-   * @param {function(Object): boolean} [canTouch] - Tells if it can touch a hallway
-   *   and share its tiles. By default these are the ones where it can start.
+   * @param {function(Object): boolean} [options.canTouch] - Tells if it can touch a
+   *   hallway and share its tiles. By default these are the ones where it can start.
+   * @param {number} [options.maxDetour] - How much more than the direct way it can cost.
    * @returns {boolean} False when there is no such route.
    */
   addHallway(
-    finder,
     from,
     to,
-    size,
-    canStartAt,
-    maxCost = MAX_SEPARATE_COST,
-    canTouch = canStartAt,
+    {
+      size = HALLWAY_WIDTH,
+      isPlanned = false,
+      canStartAt,
+      canTouch = canStartAt,
+      maxDetour = LONG_DETOUR,
+    },
   ) {
-    const getEnds = (room) =>
+    const getEnds = (room, other) =>
       new Map(
-        this.getFreeEntrances(room).flatMap((entrance) =>
-          this.getEndBlocks(entrance, size).map((block) => [block, entrance]),
-        ),
+        this.getFreeEntrances(room)
+          .filter((entrance) => !isPlanned || entrance === room.ways.get(other))
+          .flatMap((entrance) =>
+            this.getEndBlocks(entrance, size).map((block) => [block, entrance]),
+          ),
       );
-    const starts = getEnds(from);
-    const ends = getEnds(to);
+    const [first, last] = [this.rooms[from], this.rooms[to]];
+    const starts = getEnds(first, to);
+    const ends = getEnds(last, from);
     const usable = this.hallways.map(canTouch);
     const blocks = this.hallways
       .filter(canStartAt)
       .flatMap((hallway) => hallway.blocks);
-    const route = finder.find(
+    const route = this.finder.find(
       [...starts.keys(), ...blocks],
       (block) => ends.has(block),
       (block) => this.getBlockCost(block, size, usable),
-      maxCost,
+      getGap(first.floor, last.floor) * ROUTE_COST.ROCK + maxDetour,
     );
     if (route === null) {
       return false;
@@ -847,11 +845,9 @@ class PremadeMap {
         hallwayBlocks.add(this.getIndex(x + step.x, y + step.y));
       });
     });
-    this.hallways.push({
-      rooms: [to, from],
-      cells: [...cells.values()],
-      blocks: [...hallwayBlocks],
-    });
+    const tiles = [...cells.values()];
+    this.hallways.push({ rooms: [to, from], cells: tiles, blocks: [...hallwayBlocks] });
+    this.paths.push(tiles);
     cells.forEach(({ x, y }, index) => {
       this.grid[y][x] = TILE.HALLWAY;
       this.hallwayAt[index] = this.hallwayAt[index] || this.hallways.length;
@@ -928,11 +924,11 @@ class PremadeMap {
    * until no more fit. They belong to the rooms at the ends of the hallway.
    */
   addSideRoomsToHallways() {
-    let hallways = this.hallways.filter(({ blocks }) => blocks.length > 0);
+    let hallways = this.hallways;
     while (hallways.length > 0) {
       hallways = hallways.filter((hallway) =>
         this.addSideRoom(
-          hallway.rooms,
+          hallway.rooms.map((room) => this.rooms[room]),
           () => true,
           (entrance, size) => this.getFloorsAtHallway(hallway, entrance, size),
         ),
@@ -950,7 +946,7 @@ class PremadeMap {
   getFloorsAtHallway(hallway, { cells, dx, dy }, size) {
     const [first] = cells;
     const isHallway = (x, y) => this.grid[y]?.[x] === TILE.HALLWAY;
-    const isRock = (x, y) => this.reserved[this.getIndex(x, y)] === 0;
+    const isOutsideRooms = (x, y) => this.reserved[this.getIndex(x, y)] === 0;
     return hallway.cells
       .map(({ x, y }) => ({
         x: x - dx - first.x + 1,
@@ -963,7 +959,7 @@ class PremadeMap {
             const x = floor.x - 1 + cell.x;
             const y = floor.y - 1 + cell.y;
             return (
-              isRock(x, y) &&
+              isOutsideRooms(x, y) &&
               isHallway(x + dx, y + dy) &&
               isHallway(x + 2 * dx, y + 2 * dy)
             );
@@ -973,37 +969,46 @@ class PremadeMap {
 
   /**
    * Adds the doors that rooms have at their entrances. A door to a hallway is left out
-   * when another one is close, because a short hallway with a door at both ends looks
-   * like an airlock.
+   * when a door of another room is close, because a short hallway with a door at both
+   * ends looks like an airlock.
    */
   createDoors() {
-    const doors = [];
-    const addDoor = (room, { cells }) => {
-      doors.push(...cells);
-      room.doors = [...(room.doors ?? []), ...cells];
+    const used = this.rooms.flatMap((room) =>
+      room.entrances
+        .filter(({ isUsed }) => isUsed)
+        .map((entrance) => ({ room, entrance })),
+    );
+    // Doors that are drawn right behind an entrance look like a part of it.
+    const doors = used.flatMap(({ room, entrance: { cells, dx, dy } }) =>
+      [1, 2].flatMap((distance) =>
+        cells
+          .map(({ x, y }) => ({ x: x - distance * dx, y: y - distance * dy, room }))
+          .filter(({ x, y }) => this.grid[y][x] === TILE.DOOR),
+      ),
+    );
+    const addDoor = ({ room, entrance: { cells } }) => {
+      room.doors.push(...cells);
       cells.forEach(({ x, y }) => {
+        doors.push({ x, y, room });
         this.grid[y][x] = TILE.DOOR;
       });
     };
-    const entrances = this.rooms.flatMap((room) =>
-      room.entrances
-        .filter(({ isUsed, isDoor }) => isUsed && isDoor)
-        .map((entrance) => ({ room, entrance })),
-    );
-    entrances
-      .filter(({ entrance }) => entrance.isShared)
-      .forEach(({ room, entrance }) => addDoor(room, entrance));
-    entrances
+    const isFar = ({ room, entrance: { cells } }) =>
+      cells.every(({ x, y }) =>
+        doors.every(
+          (door) =>
+            door.room === room ||
+            Math.abs(door.x - x) + Math.abs(door.y - y) >= MIN_DOOR_DISTANCE,
+        ),
+      );
+
+    const planned = used.filter(({ entrance }) => entrance.isDoor);
+    planned.filter(({ entrance }) => entrance.isShared).forEach(addDoor);
+    planned
       .filter(({ entrance }) => !entrance.isShared)
-      .forEach(({ room, entrance }) => {
-        const isFar = entrance.cells.every(({ x, y }) =>
-          doors.every(
-            (door) =>
-              Math.abs(door.x - x) + Math.abs(door.y - y) >= MIN_DOOR_DISTANCE,
-          ),
-        );
-        if (isFar) {
-          addDoor(room, entrance);
+      .forEach((place) => {
+        if (isFar(place)) {
+          addDoor(place);
         }
       });
   }
@@ -1013,7 +1018,7 @@ class PremadeMap {
    * @param {Object} room - The room.
    * @returns {Array<{x: number, y: number}>} The tiles.
    */
-  getTiles({ floor, doors = [] }) {
+  getTiles({ floor, doors }) {
     return getRoomGrid(floor.x, floor.y, floor.width, floor.length)
       .filter(({ x, y }) => [TILE.ROOM, TILE.DOOR].includes(this.grid[y][x]))
       .concat(doors);
@@ -1039,7 +1044,7 @@ const createPremadeMap = (cave, minRoomWidth, minRoomLength, random) => {
     rooms: map.rooms.map((room) => map.getTiles(room)),
     roomNames: map.rooms.map(({ name }) => name),
     roomThemes: map.rooms.map(({ theme }) => theme),
-    paths: map.hallways.map(({ cells }) => cells),
+    paths: map.paths,
     mainPath: map.plan.mainPath,
   };
 };

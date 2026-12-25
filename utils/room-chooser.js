@@ -1,3 +1,5 @@
+import { getMatchingThemes } from "./themes.js";
+
 // Kinds of rooms that belong next to each other, see room-kinds.js.
 const KIND_PAIRS = [
   ["cells", "guard"],
@@ -7,6 +9,7 @@ const KIND_PAIRS = [
   ["dining", "store"],
   ["final", "guard"],
   ["final", "hall"],
+  ["final", "lair"],
   ["final", "vault"],
   ["gate", "guard"],
   ["gate", "hall"],
@@ -17,7 +20,6 @@ const KIND_PAIRS = [
   ["hall", "vault"],
   ["kitchen", "living"],
   ["kitchen", "store"],
-  ["kitchen", "water"],
   ["lair", "lair"],
   ["lair", "water"],
   ["living", "living"],
@@ -46,12 +48,16 @@ const END_KINDS = ["cells", "living", "store", "vault"];
 const SPECIAL_KINDS = ["gate", "final"];
 
 // How much each reason counts. A name only repeats when all other rooms of its size
-// are on the map, so that counts more than everything else together.
+// are on the map. A room of another theme is only used when no room of the right theme
+// is left, or when all of them would be a gate, a final room or a dead end in the
+// middle of the way.
 const POINTS = {
   REPEATED_NAME: -1000,
-  SPECIAL_PLACE: 150,
-  SPECIAL_KIND_ELSEWHERE: -40,
-  THEME: 100,
+  SPECIAL_PLACE: 350,
+  SPECIAL_KIND_ELSEWHERE: -320,
+  THEME: 300,
+  MATCHING_THEME: 50,
+  DEAD_END_ON_WAY: -320,
   MISSING_ENTRANCE: -20,
   PAIR: 9,
   WAY_KIND_ON_WAY: 8,
@@ -74,11 +80,13 @@ export const isPair = (a, b) =>
   );
 
 /**
- * Tells if a room can be a side room, which is not the first or the last one.
+ * Tells if a room can be a side room. It cannot be the first or the last room of a
+ * map, and it does not have to lead anywhere.
  * @param {{kind: string | null}} room - A room.
  * @returns {boolean} True if it can.
  */
-export const isSideRoom = ({ kind }) => !SPECIAL_KINDS.includes(kind);
+export const isSideRoom = ({ kind }) =>
+  !SPECIAL_KINDS.includes(kind) && kind !== "link";
 
 /**
  * Rates how well a room suits a place on the map.
@@ -90,29 +98,35 @@ export const isSideRoom = ({ kind }) => !SPECIAL_KINDS.includes(kind);
  *   for the last one, "way" for the main path in between, or null.
  * @param {number} place.wayCount - Number of hallways that lead to the room.
  * @param {Array<{kind: string | null}>} place.neighbors - The rooms they come from.
- * @param {Array<{kind: string | null}>} place.area - All rooms of the area so far.
+ * @param {Array<{kind: string | null}>} place.areaRooms - All rooms of the area so
+ *   far.
  * @param {number} useCount - How often the room is on the map.
  * @param {function(): number} random - Returns a number from 0 to 1, without 1.
  * @returns {number} Points, higher is better.
  */
 export const rateRoom = (room, place, useCount, random) => {
   const { kind } = room;
+  const isSpecial = SPECIAL_KINDS.includes(kind);
   const isOnWay = place.role === "way";
-  const isAtEnd = place.role === null && place.wayCount < 2;
+  const isAtEnd = place.wayCount < 2;
   // Every hallway should have its own side of the room.
   const sides = new Set(room.layouts[0].entrances.map(({ dx, dy }) => 2 * dx + dy));
   const missing = Math.max(0, place.wayCount - sides.size);
+  const pairs = place.neighbors.filter((other) => isPair(kind, other.kind));
+  const sameKind = place.areaRooms.filter((other) => other.kind === kind);
   const reasons = [
     [POINTS.REPEATED_NAME, useCount],
     [POINTS.THEME, room.theme === place.theme],
-    [POINTS.SPECIAL_PLACE, !isSideRoom(room) && kind === place.role],
-    [POINTS.SPECIAL_KIND_ELSEWHERE, !isSideRoom(room) && kind !== place.role],
+    [POINTS.MATCHING_THEME, getMatchingThemes(place.theme).includes(room.theme)],
+    [POINTS.SPECIAL_PLACE, isSpecial && kind === place.role],
+    [POINTS.SPECIAL_KIND_ELSEWHERE, isSpecial && kind !== place.role],
+    [POINTS.DEAD_END_ON_WAY, isOnWay && sides.size < 2],
     [POINTS.MISSING_ENTRANCE, missing],
-    [POINTS.PAIR, place.neighbors.filter((other) => isPair(kind, other.kind)).length],
+    [POINTS.PAIR, pairs.length],
     [POINTS.WAY_KIND_ON_WAY, isOnWay && WAY_KINDS.includes(kind)],
     [POINTS.END_KIND_ON_WAY, isOnWay && END_KINDS.includes(kind)],
     [POINTS.LINK_AT_END, isAtEnd && kind === "link"],
-    [POINTS.SAME_KIND_IN_AREA, place.area.filter((other) => other.kind === kind).length],
+    [POINTS.SAME_KIND_IN_AREA, sameKind.length],
     [POINTS.RANDOM, random()],
   ];
   return reasons.reduce((total, [points, count]) => total + points * count, 0);

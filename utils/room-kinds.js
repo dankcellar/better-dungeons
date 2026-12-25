@@ -2,13 +2,15 @@
 // place on the map and the rooms around it. Every room has one kind. A room that is
 // missing here can appear anywhere, but is never preferred.
 export default {
-  // Where you arrive from outside. The first room of a map is one of these.
+  // Where you arrive from outside. The first room of a map is one of these, if one fits.
   gate: [
     // castle
     "Garden Loggia",
     "Covered Bridge",
     "Grand Staircase",
     "Porters' Lodge",
+    "Turret Stair",
+    "Petitioners' Wait",
     // garrison
     "Citadel Gate",
     "Cavalry Gate",
@@ -17,6 +19,8 @@ export default {
     "Drawbridge Pit",
     "Traitor's Postern",
     "Watchword Gate",
+    "Ambush Gate",
+    "Sentry Nook",
     // crypt
     "Pharaoh's Descent",
     "Round Barrow",
@@ -25,6 +29,7 @@ export default {
     "Pylon of the Sun",
     "Temple Forecourt",
     "Temple Porch",
+    "Traveler's Prayer Room",
     // arcane
     "Portal Nexus",
     "Hall of Four Portals",
@@ -34,20 +39,23 @@ export default {
     "Pit Head",
     "Twin Hoists",
     "Ladder Shaft",
+    "Bent Culvert",
     // wilds
     "Fallen Watchtower",
     "Overgrown Arcade",
     "Tidal Cave",
     "Mudslide",
+    "Whistling Crevice",
     // rogues
     "Hidden Quay",
     "Smugglers' Landing",
     "Stage Door",
   ],
-  // The climax of a map. The last room of a map is one of these.
+  // The climax of a map. The last room of a map is one of these, if one fits.
   final: [
     // castle
     "Throne Room",
+    "Audience Hall",
     // garrison
     "Arena of Red Sand",
     "Warden's Eye",
@@ -55,25 +63,33 @@ export default {
     "Rotunda of Kings",
     "Royal Mausoleum",
     "Giant's Grave",
+    "Last Threshold",
+    "Knights' Vault",
     // temple
     "Cathedral of First Light",
     "Heart of the Ziggurat",
     "Behind Three Veils",
     "Hall of Faceless Idols",
     "Serpent Sanctum",
+    "Reliquary Hall",
     // arcane
     "Grand Observatory",
     "Summoning Chamber",
     "Archmage's Suite",
+    "Golem Cradle",
     // depths
     "Hall of the Clans",
     "Runesmith's Forge",
+    "Oath Forge",
     // wilds
     "Lair of the Old Wyrm",
     "Brood Nest",
+    "Bear Den",
     // rogues
     "Guildhall of Shadows",
     "Guildmaster's Vault",
+    "Three Locks",
+    "Decoy Vault",
   ],
   // Guard posts, defenses and traps.
   guard: [
@@ -86,13 +102,11 @@ export default {
     "Signal Tower",
     "Watch House",
     "Catapult Platform",
-    "Ambush Gate",
     "Guard Relay",
     "Sentinel Spiral",
     "Execution Yard",
     "Corner Tower",
     "Arrow Loop Post",
-    "Sentry Nook",
     // arcane
     "Rune Lock",
     // rogues
@@ -108,11 +122,9 @@ export default {
     "Whispering Gallery",
     "Mirror Gallery",
     "Servants' Passage",
-    "Petitioners' Wait",
     "Armor Gallery",
     "Imperial Staircase",
     "Hairpin Stair",
-    "Turret Stair",
     // garrison
     "Siege Tunnel",
     "Rampart Walk",
@@ -148,7 +160,6 @@ export default {
     "Stepped Stope",
     "Timbered Drift",
     "Lock Staircase",
-    "Bent Culvert",
     "Slag Tunnel",
     "Quarry Steps",
     "Ventilation Hub",
@@ -162,7 +173,6 @@ export default {
     "Thorn Tunnel",
     "Centipede Crawl",
     "Fallen Column Cave",
-    "Whistling Crevice",
     "Mole's Elbow",
     // rogues
     "Escape Tunnel",
@@ -179,7 +189,6 @@ export default {
     "Masquerade Ballroom",
     "Conservatory",
     "Royal Tennis Court",
-    "Audience Hall",
     "Trophy Room",
     "Music Room",
     // garrison
@@ -213,12 +222,23 @@ export default {
     "Bare-Knuckle Ring",
   ],
   // Rooms to eat in.
-  dining: ["Banquet Hall", "Mess Hall", "Refectory Range", "Crooked Tankard"],
+  dining: [
+    // castle
+    "Banquet Hall",
+    // garrison
+    "Mess Hall",
+    // temple
+    "Refectory Range",
+    // rogues
+    "Crooked Tankard",
+  ],
   // Rooms to cook in.
   kitchen: [
+    // castle
     "Roasting House",
     "Great Kitchen",
     "Castle Bakery",
+    // rogues
     "Thieves' Kitchen",
   ],
   // Cellars, armories and warehouses.
@@ -309,10 +329,13 @@ export default {
   ],
   // Rooms where people keep animals.
   stable: [
+    // castle
     "Falcon Mews",
     "Palace Stables",
     "Dovecote",
+    // garrison
     "Warhound Pens",
+    // arcane
     "Menagerie",
   ],
   // Prisons and cages.
@@ -363,7 +386,6 @@ export default {
     "Eightfold Baptistery",
     "Shrine of Lamps",
     "Hushed Choir",
-    "Traveler's Prayer Room",
     "Votive Niches",
     "Icon Screen",
     "Shattered Idol Shrine",
@@ -375,6 +397,7 @@ export default {
   ],
   // Graves and burial chambers.
   tomb: [
+    // crypt
     "Buried Court",
     "Ossuary of Eight Saints",
     "Switchback Tomb",
@@ -386,11 +409,9 @@ export default {
     "Tomb of Nine Steps",
     "Silent Procession",
     "Feuding Families",
-    "Knights' Vault",
     "Tomb of the Architect",
     "Hall of Urns",
     "Twin Sarcophagi",
-    "Last Threshold",
     "Quartered Tomb",
     "Family Crypt",
     "Urn Rotunda",
@@ -434,7 +455,6 @@ export default {
     // arcane
     "Elemental Laboratories",
     "Storm Conductor Hall",
-    "Golem Cradle",
     "Alchemist's Laboratory",
     "Potion Brewery",
     "Ether Laboratory",
@@ -449,7 +469,6 @@ export default {
     "Silver Seam",
     "Smelter's Throat",
     "Cart Workshop",
-    "Oath Forge",
     "Bellows Room",
     "Horseshoe Forge",
     "Winch House",
@@ -469,28 +488,25 @@ export default {
     "Ring Labyrinth",
     "Vestry and Treasury",
     "Relic Vault",
-    "Reliquary Hall",
     // arcane
     "Clockwork Vaults",
     "Sealed Archive",
     "Sigil Vault",
     // rogues
     "Lost Loot Maze",
-    "Decoy Vault",
     "Grave Robbers' Cache",
-    "Three Locks",
     "Behind the Bookcase",
     "Dead Drop",
     "Bolt-Hole",
   ],
   // Dens and nests.
   lair: [
+    // wilds
     "Glowcap Caverns",
     "Giant Anthill",
     "Honeycomb Hive",
     "Badger Sett",
     "Bat Roost",
-    "Bear Den",
     "Tangled Warren",
     "Wolf Rock",
     "Owl Hollow",

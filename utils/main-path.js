@@ -32,8 +32,8 @@ const walk = (grid, start) => {
 };
 
 /**
- * Finds the way between the two rooms that are the farthest from each other. The
- * larger one of them is the last room.
+ * Finds the way between two rooms that are far away from each other. The larger one
+ * of them is the last room.
  * @param {number[][]} grid - Grid with rooms and hallways, without doors.
  * @param {Array<Array<{x: number, y: number}>>} rooms - Tiles of every room.
  * @param {Array<{x: number, y: number}>} roomCenters - A tile of every room.
@@ -48,7 +48,7 @@ const findMainPath = (grid, rooms, roomCenters, roomIndexes) => {
     const center = roomCenters[roomIndexes[y][x]];
     return center !== undefined && center.x === x && center.y === y;
   };
-  // The farthest tile from anywhere is at one end of the longest way.
+  // The farthest room from any other one is at or near one end of the longest way.
   const end = walk(grid, roomCenters[0]).filter(isCenter).pop();
   const path = [];
   let tile = walk(grid, end).filter(isCenter).pop();

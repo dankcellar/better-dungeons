@@ -1,48 +1,20 @@
-// The number of main rooms that share a theme. Small rooms next to them join later.
+import pick from "./pick.js";
+import { THEMES, getMatchingThemes } from "./themes.js";
+import { getGap } from "./tiles.js";
+
+// The least number of main rooms that share a theme, if the map has enough rooms.
+// Small rooms next to them join later.
 const MIN_AREA_ROOMS = 5;
+
+// How often the themes are chosen, to find some with a first and a final room that
+// fit.
+const THEME_TRIES = 8;
 
 // Extra hallways add loops to the map: the chance for each possible one, the most
 // tiles it can cross, and the most steps of the main path between its rooms.
 const LOOP_CHANCE = 0.5;
 const MAX_LOOP_GAP = 21;
 const MAX_LOOP_STEPS = 2;
-
-// Themes that go well next to each other, so a map changes step by step, for
-// example from a cave to a crypt to a temple.
-const THEME_PAIRS = [
-  ["castle", "garrison"],
-  ["castle", "temple"],
-  ["castle", "arcane"],
-  ["garrison", "rogues"],
-  ["garrison", "depths"],
-  ["crypt", "temple"],
-  ["crypt", "arcane"],
-  ["crypt", "depths"],
-  ["crypt", "wilds"],
-  ["temple", "arcane"],
-  ["depths", "rogues"],
-  ["depths", "wilds"],
-  ["wilds", "rogues"],
-];
-
-/**
- * Counts the tiles that a hallway between two floors has to cross at least.
- * @param {{x: number, y: number, width: number, length: number}} a - A floor.
- * @param {{x: number, y: number, width: number, length: number}} b - Another floor.
- * @returns {number} The number of tiles, sideways and downwards together.
- */
-const getGap = (a, b) =>
-  Math.max(0, a.x - b.x - b.width, b.x - a.x - a.width) +
-  Math.max(0, a.y - b.y - b.length, b.y - a.y - a.length);
-
-/**
- * Picks a random item of a list.
- * @template T
- * @param {T[]} items - A list that is not empty.
- * @param {function(): number} random - Returns a number from 0 to 1, without 1.
- * @returns {T} One of the items.
- */
-const pick = (items, random) => items[Math.floor(random() * items.length)];
 
 /**
  * Lists the items that have the lowest value.
@@ -59,7 +31,7 @@ const getLowest = (items, getValue) => {
 
 /**
  * Joins all rooms with as little hallway as possible. The final room is joined
- * last, so it is a dead end and no way to another room leads through it.
+ * last, so no way to another one of these rooms leads through it.
  * @param {Array<Object>} floors - Floors of the rooms.
  * @param {number} final - Index of the final room.
  * @returns {Array<Array<number>>} For every room the rooms it is joined with.
@@ -188,14 +160,13 @@ const divideIntoAreas = (order, parents) => {
  * Gives every area a theme that goes well with the areas next to it.
  * @param {number[]} areaParents - Result of divideIntoAreas().
  * @param {number} finalArea - Area of the final room.
- * @param {function(string, boolean, boolean): number} countRooms - Tells how many
- *   suitable first and final rooms a theme has for this map.
+ * @param {function(string, number): number} countMissing - Tells how many of the
+ *   special rooms of an area a theme does not have.
  * @param {function(): number} random - Returns a number from 0 to 1, without 1.
  * @returns {string[]} The theme of every area.
  */
-const chooseThemes = (areaParents, finalArea, countRooms, random) => {
+const chooseThemes = (areaParents, finalArea, countMissing, random) => {
   const themes = areaParents.map(() => null);
-  const allThemes = [...new Set(THEME_PAIRS.flat())];
   const joined = areaParents.map(() => []);
   areaParents.forEach((parent, area) => {
     if (parent !== -1) {
@@ -206,17 +177,11 @@ const chooseThemes = (areaParents, finalArea, countRooms, random) => {
   const { order, parents } = walk(joined, finalArea);
   order.forEach((area) => {
     const next = themes[parents[area]];
-    const suitable =
-      next === undefined
-        ? allThemes
-        : THEME_PAIRS.filter((pair) => pair.includes(next)).map(([a, b]) =>
-            a === next ? b : a,
-          );
-    const getLack = (theme) =>
-      -countRooms(theme, area === 0, area === finalArea);
+    const suitable = next === undefined ? THEMES : getMatchingThemes(next);
+    const getMissing = (theme) => countMissing(theme, area);
     const getUses = (theme) => themes.filter((other) => other === theme).length;
     themes[area] = pick(
-      getLowest(getLowest(suitable, getLack), getUses),
+      getLowest(getLowest(suitable, getMissing), getUses),
       random,
     );
   });
@@ -296,13 +261,19 @@ const planMap = (floors, map, hasRoom, random) => {
   });
 
   const { areas, areaParents } = divideIntoAreas(order, parents);
-  const themes = chooseThemes(
-    areaParents,
-    areas[final],
-    (theme, isFirst, isLast) =>
-      Number(isFirst && hasRoom(theme, "gate", floors[start])) +
-      Number(isLast && hasRoom(theme, "final", floors[final])),
-    random,
+  const specialRooms = [
+    { area: areas[start], kind: "gate", floor: floors[start] },
+    { area: areas[final], kind: "final", floor: floors[final] },
+  ];
+  const countMissing = (theme, area) =>
+    specialRooms.filter(
+      (room) => room.area === area && !hasRoom(theme, room.kind, room.floor),
+    ).length;
+  const choices = Array.from({ length: THEME_TRIES }, () =>
+    chooseThemes(areaParents, areas[final], countMissing, random),
+  );
+  const [themes] = getLowest(choices, (choice) =>
+    choice.map(countMissing).reduce((a, b) => a + b),
   );
   const loops = chooseLoops(floors, joined, progress, final, random);
   loops.forEach(({ from, to }) => {

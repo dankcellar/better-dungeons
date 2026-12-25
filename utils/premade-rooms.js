@@ -95,12 +95,13 @@ Object.entries(THEMES).forEach(([theme, drawings]) => {
     const kind = kindsByName.get(name) ?? null;
     getDirections(parseDrawing(drawing)).forEach((rows) => {
       // The floor is what lies inside the outer wall.
-      const size = `${rows[0].length - 2}x${rows.length - 2}`;
-      const rooms = roomsBySize.get(size) ?? new Map();
+      const size = { width: rows[0].length - 2, length: rows.length - 2 };
+      const key = `${size.width}x${size.length}`;
+      const rooms = roomsBySize.get(key) ?? new Map();
       const room = rooms.get(name) ?? { name, theme, kind, layouts: [] };
-      room.layouts.push({ rows, entrances: getEntrances(rows) });
+      room.layouts.push({ size, rows, entrances: getEntrances(rows) });
       rooms.set(name, room);
-      roomsBySize.set(size, rooms);
+      roomsBySize.set(key, rooms);
     });
   });
 });
@@ -109,7 +110,7 @@ Object.entries(THEMES).forEach(([theme, drawings]) => {
  * Lists all pre-made rooms that have one size.
  * @param {number} width - Width of the floor.
  * @param {number} length - Length of the floor.
- * @returns {Array<{name: string, theme: string, kind: string | null, layouts: Array<{rows: string[], entrances: Array<Object>}>}>}
+ * @returns {Array<{name: string, theme: string, kind: string | null, layouts: Array<{size: {width: number, length: number}, rows: string[], entrances: Array<Object>}>}>}
  *   The rooms with a layout for each of their directions.
  */
 const getPremadeRooms = (width, length) => [

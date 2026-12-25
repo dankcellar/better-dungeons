@@ -631,58 +631,6 @@ class Dungeon {
   }
 
   /**
-   * Culls isolated caverns and rooms by keeping only tiles connected to a room anchor.
-   * @returns {void}
-   */
-  removeRooms() {
-    const anchor = this.getConnectivityAnchor();
-    if (anchor === null) {
-      this.rooms = [];
-      this.roomNames = [];
-      this.roomIndexes = this.getRoomIndexes();
-      this.roomCenters = [];
-      this.connectedRooms = [];
-      this.paths = [];
-      return;
-    }
-
-    const connectedCells = this.getConnectedMaskFrom(anchor);
-    const width = this.gridWidth;
-
-    const nextGrid = cloneGrid(this.grid);
-    for (let y = 0; y < this.gridLength; y += 1) {
-      for (let x = 0; x < width; x += 1) {
-        if (
-          this.grid[y][x] !== TILE.WALL &&
-          connectedCells[y * width + x] === 0
-        ) {
-          nextGrid[y][x] = TILE.WALL;
-        }
-      }
-    }
-    this.grid = nextGrid;
-
-    const validRooms = [];
-    const validNames = [];
-    this.rooms.forEach((room, index) => {
-      if (room.length > 0) {
-        const cell = room[0];
-        if (connectedCells[cell.y * width + cell.x] === 1) {
-          validRooms.push(room);
-          validNames.push(this.roomNames[index]);
-        }
-      }
-    });
-
-    this.rooms = validRooms;
-    this.roomNames = validNames;
-    this.roomIndexes = this.getRoomIndexes();
-    this.roomCenters = this.getRoomCenters();
-    this.connectedRooms = this.getConnectedRoomIndexes();
-    this.paths = [];
-  }
-
-  /**
    * Applies one step of cellular automata smoothing across the entire grid.
    * @returns {boolean} False when nothing changed, so more steps have no effect.
    */

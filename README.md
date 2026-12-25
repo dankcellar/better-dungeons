@@ -17,7 +17,7 @@ Rooms and hallways follow these rules:
 - Every room is one connected area that fits at least the minimum room size. A hallway that crosses a room keeps the room's tiles as `2`, and its full route is still listed in `dungeon.paths`.
 - Hallways never walk through walls or cut corners. If two rooms have no open route between them, a tunnel is dug to join their caves. If the only open route is one tile wide somewhere, that spot is widened. Hallways between [pre-made rooms](#pre-made-rooms) take the cheapest way, which can also be a tunnel.
 - Room and hallway tiles never touch only at a corner. The few hallway tiles added to close such a gap are not part of any path.
-- `dungeon.mainPath` holds the indexes of the rooms that you pass on the way through the dungeon, from the first room to the final one. Each room leads to the next one without crossing another room. In a dungeon without pre-made rooms, these are the two rooms that are the farthest apart.
+- `dungeon.mainPath` holds the indexes of the rooms on the main way through the dungeon, from the first room to the final one. Each room leads to the next one without crossing another room. In a dungeon without pre-made rooms, the way joins two rooms that are far apart.
 - `dungeon.roomCenters` holds the tile closest to the middle of each room. It is always inside that room and never a door.
 - If the cave has space for a room of the minimum size, the dungeon has at least one room. If not, `dungeon.rooms` is empty and the whole grid is wall.
 
@@ -88,19 +88,19 @@ The cave is filled with rooms from a set of 377 drawings in 8 themes: castle, ga
 
 The rooms are chosen to form one place that you can walk through:
 
-- **Main path:** you arrive at the edge of the map, for example at a gatehouse, a pier or the mouth of a cave. From there the main path leads to the final room far away, such as a throne room or a dragon's lair. Its hallways are 3 tiles wide where there is space, so it stands out from the side hallways. The final room is a dead end.
-- **Areas:** rooms next to each other share a theme, and `dungeon.roomThemes` has the theme of every room. The theme changes in steps that make sense, for example from the wilds to a crypt to a temple.
+- **Main path:** you arrive at the edge of the map, for example at a gatehouse, a pier or the mouth of a cave. From there the main path leads to the final room far away, such as a throne room or a dragon's lair. Its hallways are 3 tiles wide where there is space, so it stands out from the side hallways. No hallway leads on from the final room, but side rooms such as a treasure vault can lie behind it. On a very small map, no gate or final room may fit. Then any other room takes its place.
+- **Areas:** most rooms next to each other share a theme, and `dungeon.roomThemes` has the theme of every room. The theme changes in steps that make sense, for example from the wilds to a crypt to a temple. When a theme has no unused room of the right size, a room of another theme takes its place. This happens more often with a high wall density, because small rooms run out first.
 - **Neighbors:** rooms that belong together are placed next to each other, such as a guard post at the cells or a kitchen at the banquet hall.
-- **Side rooms:** small rooms are attached directly to the side of a hallway, or to a larger room with a doorway in the shared wall.
+- **Side rooms:** small rooms are attached directly to the side of a hallway, or to another room with a doorway in the shared wall.
 - **Loops:** some rooms get an extra hallway, so there can be more than one way around the map.
 
 More about the rooms:
 
 - `dungeon.roomNames` has the name of every room, in the same order as `dungeon.rooms`. A name only repeats when all other rooms of its size that suit the place are already on the map. Rooms that are not pre-made have the name and theme `null`.
 - Rooms are turned in steps of 90 degrees and mirrored, so that their entrances face the next room. A room is a single entry in `dungeon.rooms`, even if it has walls and doors inside.
-- Doors are tiles with the value `4`. They belong to their room in `dungeon.rooms` and `dungeon.roomIndexes`. An entrance without a door is a hallway tile. A doorway between two rooms belongs to the smaller one.
+- Doors are tiles with the value `4`. They belong to their room in `dungeon.rooms` and `dungeon.roomIndexes`. An entrance without a door is a hallway tile. A door between two rooms belongs to only one of them, see `dungeon.roomIndexes`.
 - Columns are tiles with the value `5`. You cannot walk on them, so they are not in `dungeon.rooms`, and `dungeon.roomIndexes` is `-1` there.
-- An entrance that nothing leads to is a wall. A door between a room and a hallway is left out when another door is close, so a short hallway never has a door at both ends.
+- An entrance that nothing leads to is a wall. A door between a room and a hallway is left out when a door of another room is close, so a short hallway does not have a door at both ends.
 - An entrance, a door or a gap between two walls inside a room can be a single tile wide. Everywhere else, hallways are at least 2 tiles wide.
 - `dungeon.paths` also has an entry for the entrance of every side room.
 

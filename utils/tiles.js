@@ -24,3 +24,13 @@ export const getRoomGrid = (x, y, width, length) => {
   }
   return roomGrid;
 };
+
+/**
+ * Counts the tiles that a hallway between two rectangles has to cross at least.
+ * @param {{x: number, y: number, width: number, length: number}} a - A rectangle.
+ * @param {{x: number, y: number, width: number, length: number}} b - Another one.
+ * @returns {number} The number of tiles, sideways and downwards together.
+ */
+export const getGap = (a, b) =>
+  Math.max(0, a.x - b.x - b.width, b.x - a.x - a.width) +
+  Math.max(0, a.y - b.y - b.length, b.y - a.y - a.length);
