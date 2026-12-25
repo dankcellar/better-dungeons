@@ -1,7 +1,7 @@
 import mulberry from "./utils/mulberry.js";
 import hashString from "./utils/hash.js";
 import aStar from "./utils/astar.js";
-import getPremadeRooms from "./utils/premade-rooms.js";
+import getPremadeLayouts from "./utils/premade-rooms.js";
 import RouteFinder from "./utils/route-finder.js";
 
 const TILE = {
@@ -500,34 +500,30 @@ class Dungeon {
    *   hallway can reach.
    */
   getPremadeRoom(spot, useCounts) {
-    const candidates = getPremadeRooms(spot.width, spot.length)
-      .map(({ name, layouts }) => ({
-        name,
-        layouts: layouts
-          .map(({ rows, entrances }) => ({
-            rows,
-            entrances: this.getReachableEntrances(entrances, spot),
-          }))
-          .filter(({ entrances }) => entrances.length > 0),
+    const layouts = getPremadeLayouts(spot.width, spot.length)
+      .map((layout) => ({
+        ...layout,
+        entrances: this.getReachableEntrances(layout.entrances, spot),
       }))
-      .filter(({ layouts }) => layouts.length > 0);
+      .filter(({ entrances }) => entrances.length > 0);
 
-    const getUseCount = ({ name }) => useCounts.get(name) ?? 0;
-    const leastUses = Math.min(...candidates.map(getUseCount));
-    const leastUsed = candidates.filter(
-      (candidate) => getUseCount(candidate) === leastUses,
-    );
-    const { name, layouts } = leastUsed[this.getRandomIndex(leastUsed.length)];
+    const names = [...new Set(layouts.map((layout) => layout.name))];
+    const getUseCount = (name) => useCounts.get(name) ?? 0;
+    const leastUses = Math.min(...names.map(getUseCount));
+    const leastUsed = names.filter((name) => getUseCount(name) === leastUses);
+    const name = leastUsed[this.getRandomIndex(leastUsed.length)];
     useCounts.set(name, leastUses + 1);
-    const { rows, entrances } = layouts[this.getRandomIndex(layouts.length)];
-    return { name, x: spot.x - 1, y: spot.y - 1, rows, entrances };
+
+    const directions = layouts.filter((layout) => layout.name === name);
+    const layout = directions[this.getRandomIndex(directions.length)];
+    return { ...layout, x: spot.x - 1, y: spot.y - 1 };
   }
 
   /**
    * Moves the entrances of a room to its place on the map, and leaves out those
    * that are too close to the edge of the map for a hallway.
    * @param {Array<{cells: Array<{x: number, y: number}>, dx: number, dy: number, isDoor: boolean}>} entrances
-   *   Entrances from getPremadeRooms().
+   *   Entrances from getPremadeLayouts().
    * @param {{x: number, y: number}} spot - Place of the floor.
    * @returns {Array<{cells: Array<{x: number, y: number}>, landing: Array<{x: number, y: number}>, blocks: number[], isDoor: boolean, isUsed: boolean}>}
    *   Each entrance with the hallway tiles in front of it, which are its landing,
@@ -546,18 +542,14 @@ class Dungeon {
             y: y + distance * dy,
           })),
         );
-        // A block next to the entrance, moved along the wall as far as it still
-        // covers all of the entrance or lies fully in front of it.
-        const { x, y } = placedCells[0];
-        const first = {
-          x: x + (dx < 0 ? -2 : dx),
-          y: y + (dy < 0 ? -2 : dy),
-        };
-        const extraTiles = cells.length - 2;
-        const blocks = [...new Set([0, extraTiles])].map((offset) =>
+        // The first and the last block along the landing. They are the same block
+        // for an entrance of two tiles, and both cover it for an entrance of one.
+        const left = Math.min(...landing.map(({ x }) => x));
+        const top = Math.min(...landing.map(({ y }) => y));
+        const blocks = [0, cells.length - 2].map((offset) =>
           this.getCellIndex(
-            first.x + (dx === 0 ? offset : 0),
-            first.y + (dy === 0 ? offset : 0),
+            left + (dx === 0 ? offset : 0),
+            top + (dy === 0 ? offset : 0),
           ),
         );
         return { cells: placedCells, landing, blocks, isDoor, isUsed: false };
@@ -645,15 +637,14 @@ class Dungeon {
       connectRoom(end.room);
     }
 
-    const loopFinder = new RouteFinder(blockCosts, this.gridWidth);
     entrances.forEach((entrance) => {
       if (entrance.isUsed || this.prng() >= LOOP_CHANCE) {
         return;
       }
       const isOther = ({ room, isUsed }) => room !== entrance.room && !isUsed;
-      loopFinder.clear();
-      loopFinder.addStarts(entrance.blocks);
-      const route = loopFinder.find(
+      finder.clear();
+      finder.addStarts(entrance.blocks);
+      const route = finder.find(
         (block) => findEntrance(block, isOther),
         MAX_LOOP_COST,
       );

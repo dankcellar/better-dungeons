@@ -56,16 +56,16 @@ const getEntrances = (rows) => {
   const right = rows[0].length - 1;
   const bottom = rows.length - 1;
   const sides = [
-    { dx: 0, dy: -1, size: right, getCell: (i) => ({ x: i, y: 0 }) },
-    { dx: 0, dy: 1, size: right, getCell: (i) => ({ x: i, y: bottom }) },
-    { dx: -1, dy: 0, size: bottom, getCell: (i) => ({ x: 0, y: i }) },
-    { dx: 1, dy: 0, size: bottom, getCell: (i) => ({ x: right, y: i }) },
+    { dx: 0, dy: -1, last: right, getCell: (i) => ({ x: i, y: 0 }) },
+    { dx: 0, dy: 1, last: right, getCell: (i) => ({ x: i, y: bottom }) },
+    { dx: -1, dy: 0, last: bottom, getCell: (i) => ({ x: 0, y: i }) },
+    { dx: 1, dy: 0, last: bottom, getCell: (i) => ({ x: right, y: i }) },
   ];
-  return sides.flatMap(({ dx, dy, size, getCell }) => {
+  return sides.flatMap(({ dx, dy, last, getCell }) => {
     const entrances = [];
     let cells = [];
     // Corners are always solid, so every entrance ends before the last tile.
-    for (let i = 0; i <= size; i += 1) {
+    for (let i = 0; i <= last; i += 1) {
       const cell = getCell(i);
       if (rows[cell.y][cell.x] !== "#") {
         cells.push(cell);
@@ -79,33 +79,28 @@ const getEntrances = (rows) => {
   });
 };
 
-// The rooms of every size, by the width and length of their floor.
-const roomsBySize = new Map();
+// The layouts of every size, by the width and length of their floor. A layout is
+// a drawing in one direction.
+const layoutsBySize = new Map();
 
 THEMES.flatMap((theme) => Object.entries(theme)).forEach(([name, drawing]) => {
-  const layoutsBySize = new Map();
   getDirections(parseDrawing(drawing)).forEach((rows) => {
     // The floor is what lies inside the outer wall.
     const size = `${rows[0].length - 2}x${rows.length - 2}`;
     const layouts = layoutsBySize.get(size) ?? [];
-    layoutsBySize.set(size, [
-      ...layouts,
-      { rows, entrances: getEntrances(rows) },
-    ]);
-  });
-  layoutsBySize.forEach((layouts, size) => {
-    roomsBySize.set(size, [...(roomsBySize.get(size) ?? []), { name, layouts }]);
+    const layout = { name, rows, entrances: getEntrances(rows) };
+    layoutsBySize.set(size, [...layouts, layout]);
   });
 });
 
 /**
- * Lists the pre-made rooms of one size.
+ * Lists the layouts of all pre-made rooms that have one size.
  * @param {number} width - Width of the floor.
  * @param {number} length - Length of the floor.
- * @returns {Array<{name: string, layouts: Array<{rows: string[], entrances: Array<Object>}>}>}
- *   The rooms, each with its drawing in every direction that has this size.
+ * @returns {Array<{name: string, rows: string[], entrances: Array<Object>}>}
+ *   The layouts. A room is in the list once for each of its directions.
  */
-const getPremadeRooms = (width, length) =>
-  roomsBySize.get(`${width}x${length}`) ?? [];
+const getPremadeLayouts = (width, length) =>
+  layoutsBySize.get(`${width}x${length}`) ?? [];
 
-export default getPremadeRooms;
+export default getPremadeLayouts;

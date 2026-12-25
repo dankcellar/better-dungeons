@@ -12,9 +12,9 @@ const TURN_COST = 5;
 export default class RouteFinder {
   /**
    * @param {ArrayLike<number>} blockCosts - Whole number cost of every block. A
-   *   route never uses a block with cost 0. The costs may go down between routes. A later
-   *   route can then cost slightly more than the cheapest one, because the costs
-   *   that were already added up are kept.
+   *   route never uses a block with cost 0. The costs may go down between routes,
+   *   but not up. A later route can then cost slightly more than the cheapest one,
+   *   because the costs that were already added up are kept.
    * @param {number} width - Width of the grid.
    */
   constructor(blockCosts, width) {
