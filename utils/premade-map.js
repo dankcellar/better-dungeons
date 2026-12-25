@@ -134,6 +134,10 @@ class PremadeMap {
     this.sideRoomsLeft = new Map(
       PREMADE_ROOM_SIZES.map((size) => [size, this.getLimit(size.sideRooms)]),
     );
+    // The rooms of every size that can be side rooms.
+    this.sideDrawings = new Map(
+      PREMADE_ROOM_SIZES.map((size) => [size, this.getSideDrawings(size)]),
+    );
   }
 
   /**
@@ -646,7 +650,7 @@ class PremadeMap {
     const options = PREMADE_ROOM_SIZES.filter(
       (size) => this.sideRoomsLeft.get(size) > 0,
     ).flatMap((size) =>
-      this.getSideDrawings(size)
+      this.getLeastUsed(this.sideDrawings.get(size))
         .filter((drawing) => drawing.theme === theme && isSuitable(drawing))
         .map((drawing) => ({
           size,
@@ -659,10 +663,20 @@ class PremadeMap {
     );
     options.sort((a, b) => b.points - a.points);
 
+    // Many drawings have an entrance in the same place, so each result is kept.
+    const knownFloors = new Map();
+    const findFloors = (entrance, { width, length }) => {
+      const [{ x, y }] = entrance.cells;
+      const key = `${width},${length},${x},${y},${entrance.cells.length}`;
+      if (!knownFloors.has(key)) {
+        knownFloors.set(key, getFloors(entrance, { width, length }));
+      }
+      return knownFloors.get(key);
+    };
     return options.some(({ size, drawing }) => {
       const places = drawing.layouts.flatMap((layout) =>
         layout.entrances.flatMap((entrance, index) =>
-          getFloors(entrance, layout.size)
+          findFloors(entrance, layout.size)
             .filter((floor) => !this.isNearCopy(drawing, floor))
             .map((floor) => ({ layout, index, floor })),
         ),
@@ -682,7 +696,7 @@ class PremadeMap {
   }
 
   /**
-   * Lists the rooms of a size that can be side rooms and are on the map the least.
+   * Lists the rooms of a size that can be side rooms.
    * @param {{short: number, long: number}} size - One of PREMADE_ROOM_SIZES.
    * @returns {Array<Object>} Rooms like the ones from getPremadeRooms(), with the
    *   layouts for a floor that is upright or on its side.
@@ -699,9 +713,18 @@ class PremadeMap {
           layouts: [...layouts, ...drawing.layouts],
         });
       });
-    const all = [...drawings.values()];
-    const leastUses = Math.min(...all.map((drawing) => this.getUseCount(drawing)));
-    return all.filter((drawing) => this.getUseCount(drawing) === leastUses);
+    return [...drawings.values()];
+  }
+
+  /**
+   * Finds the rooms that are on the map the least.
+   * @param {Array<Object>} drawings - Rooms from getSideDrawings().
+   * @returns {Array<Object>} Some of these rooms.
+   */
+  getLeastUsed(drawings) {
+    const uses = drawings.map((drawing) => this.getUseCount(drawing));
+    const leastUses = Math.min(...uses);
+    return drawings.filter((_, index) => uses[index] === leastUses);
   }
 
   /**
