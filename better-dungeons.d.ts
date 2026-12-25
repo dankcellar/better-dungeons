@@ -1,8 +1,9 @@
 /**
  * Tile value: 0 open cave (generation steps only), 1 wall, 2 room, 3 hallway,
- * 4 door (only with the premadeRooms option).
+ * 4 door, 5 support column. You cannot walk on 1 and 5. Doors and columns only
+ * exist with the premadeRooms option.
  */
-export type Tile = 0 | 1 | 2 | 3 | 4;
+export type Tile = 0 | 1 | 2 | 3 | 4 | 5;
 
 export interface Point {
   x: number;
@@ -10,7 +11,7 @@ export interface Point {
 }
 
 export interface DungeonOptions {
-  /** Fills the cave with named, pre-made rooms that have doors and inner walls. */
+  /** Fills the cave with named, pre-made rooms that have doors, columns and inner walls. */
   premadeRooms?: boolean;
 }
 
@@ -25,7 +26,7 @@ export interface Dungeon {
   options: Required<DungeonOptions>;
   /** Tiles, read as grid[y][x]. */
   grid: Tile[][];
-  /** Tiles of each room, including its doors. */
+  /** Tiles of each room, including its doors but not its columns. */
   rooms: Point[][];
   /** Name of each room, or null when it is not a pre-made room. */
   roomNames: (string | null)[];

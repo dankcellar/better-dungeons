@@ -24,6 +24,7 @@
    - 2 room
    - 3 hallway
    - 4 door (pre-made rooms only)
+   - 5 support column, solid (pre-made rooms only)
 5. Ensure related state stays synchronized:
    - rooms
    - roomNames

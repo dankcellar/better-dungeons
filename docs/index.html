@@ -224,6 +224,10 @@
         border: 1px solid rgba(0, 0, 0, 0.16);
       }
 
+      .swatch-column {
+        background: radial-gradient(var(--wall) 45%, var(--room) 50%);
+      }
+
       .canvas-panel {
         position: relative;
       }
@@ -246,7 +250,6 @@
         border-radius: 10px;
         border: 1px solid var(--border);
         background: #f3f0e5;
-        image-rendering: pixelated;
       }
 
       #canvas-shell {
@@ -315,7 +318,7 @@
                 min="0"
                 max="1"
                 step="any"
-                value="0.33"
+                value="0.3"
                 required
               />
             </div>
@@ -398,6 +401,9 @@
               <span class="swatch-box" style="background: var(--door)"></span
               >Door
             </div>
+            <div class="swatch">
+              <span class="swatch-box swatch-column"></span>Column
+            </div>
           </div>
         </aside>
 
@@ -415,23 +421,27 @@
     <script type="text/javascript">
       const width = 100;
       const height = 100;
-      // Red, green and blue per tile value: walkable, wall, room, hallway, door.
+      const tileSize = 16;
+      const WALL_COLOR = "#2f4f4f";
+      const ROOM_COLOR = "#b3d8ee";
+      // Color per tile value: walkable, wall, room, hallway, door, and the floor
+      // around a column.
       const TILE_COLORS = [
-        [0xe8, 0xe8, 0xd6],
-        [0x2f, 0x4f, 0x4f],
-        [0xb3, 0xd8, 0xee],
-        [0x8f, 0xbc, 0x8f],
-        [0xb4, 0x46, 0x0f],
+        "#e8e8d6",
+        WALL_COLOR,
+        ROOM_COLOR,
+        "#8fbc8f",
+        "#b4460f",
+        ROOM_COLOR,
       ];
+      const COLUMN = 5;
 
       const ROOM_NAME_HINT = "Point at a room to see its name.";
 
-      // One canvas pixel per tile. CSS scales the canvas up to the panel width.
       const canvas = document.getElementById("canvas");
-      canvas.width = width;
-      canvas.height = height;
+      canvas.width = width * tileSize;
+      canvas.height = height * tileSize;
       const context = canvas.getContext("2d");
-      const image = context.createImageData(width, height);
 
       const controls = document.getElementById("controls");
       const statusText = document.getElementById("status");
@@ -494,18 +504,21 @@
        * @param {Object} dungeon - The dungeon state.
        */
       const drawDungeon = (dungeon) => {
-        let offset = 0;
-        dungeon.grid.forEach((row) => {
-          row.forEach((tile) => {
-            const [red, green, blue] = TILE_COLORS[tile];
-            image.data[offset] = red;
-            image.data[offset + 1] = green;
-            image.data[offset + 2] = blue;
-            image.data[offset + 3] = 255;
-            offset += 4;
+        dungeon.grid.forEach((row, y) => {
+          row.forEach((tile, x) => {
+            const left = x * tileSize;
+            const top = y * tileSize;
+            context.fillStyle = TILE_COLORS[tile];
+            context.fillRect(left, top, tileSize, tileSize);
+            if (tile === COLUMN) {
+              const radius = tileSize / 2;
+              context.fillStyle = WALL_COLOR;
+              context.beginPath();
+              context.arc(left + radius, top + radius, radius, 0, 2 * Math.PI);
+              context.fill();
+            }
           });
         });
-        context.putImageData(image, 0, 0);
       };
 
       /**
@@ -531,7 +544,9 @@
         const map = canvas.getBoundingClientRect();
         const x = Math.floor(((clientX - map.left) / map.width) * width);
         const y = Math.floor(((clientY - map.top) / map.height) * height);
-        const room = shownDungeon.roomIndexes[y]?.[x];
+        // A column belongs to no room, but there is always floor next to it.
+        const isColumn = shownDungeon.grid[y]?.[x] === COLUMN;
+        const room = shownDungeon.roomIndexes[y]?.[isColumn ? x - 1 : x];
         roomNameText.textContent =
           shownDungeon.roomNames[room] ?? ROOM_NAME_HINT;
       };

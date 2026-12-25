@@ -10,6 +10,7 @@ const TILE = {
   ROOM: 2,
   HALLWAY: 3,
   DOOR: 4,
+  COLUMN: 5,
 };
 
 // Per-tile cost used when a hallway stamp covers that tile (see
@@ -44,14 +45,19 @@ const ROUTE_COST = { HALLWAY: 1, CAVE: 3, ROCK: 5 };
 
 // Extra hallways between pre-made rooms, which add loops to the map: the chance
 // for each unused entrance to get one, and the highest cost of its route.
-const LOOP_CHANCE = 0.38;
+const LOOP_CHANCE = 0.62;
 const MAX_LOOP_COST = 89;
 
 // Doors to hallways that are closer than this would look like an airlock.
 const MIN_DOOR_DISTANCE = 8;
 
 // Tiles for the symbols in the drawings of pre-made rooms.
-const SYMBOL_TILES = { "#": TILE.WALL, ".": TILE.ROOM, "+": TILE.DOOR };
+const SYMBOL_TILES = {
+  "#": TILE.WALL,
+  ".": TILE.ROOM,
+  "+": TILE.DOOR,
+  o: TILE.COLUMN,
+};
 
 /**
  * Copies a grid row by row so each generation step gets its own snapshot.
@@ -311,7 +317,7 @@ class Dungeon {
    * @param {Uint8Array} [reserved] - 1 for every tile that has to stay closed.
    */
   openCornerGaps(grid, reserved = new Uint8Array(0)) {
-    const isOpen = (tile) => tile >= TILE.ROOM;
+    const isOpen = (tile) => tile >= TILE.ROOM && tile !== TILE.COLUMN;
     const isReserved = (x, y) => reserved[this.getCellIndex(x, y)] === 1;
     let changed = true;
 
@@ -1044,7 +1050,7 @@ class Dungeon {
       const x = index % width;
       const y = (index - x) / width;
 
-      if (grid[y][x] === TILE.WALL) {
+      if (grid[y][x] === TILE.WALL || grid[y][x] === TILE.COLUMN) {
         continue;
       }
       connected[index] = 1;
