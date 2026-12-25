@@ -59,6 +59,9 @@ const SYMBOL_TILES = {
 // their floor that is rock.
 const MAX_ROCK_SHARE = 0.38;
 
+// An entrance for several hallways is as bad as one that is this much further away.
+const SHARED_ENTRANCE_TILES = 8;
+
 // How many of the most suitable drawings are tried in every direction for a place.
 const MAX_DRAWINGS = 8;
 
@@ -450,7 +453,7 @@ class PremadeMap {
       const options = unused.length > 0 ? unused : reachable;
       const ways = options.map((entrance) => getTiles(entrance, target));
       const shortest = Math.min(...ways);
-      tiles += shortest + (unused.length > 0 ? 0 : width + length);
+      tiles += shortest + (unused.length > 0 ? 0 : SHARED_ENTRANCE_TILES);
       matches.push(options[ways.indexOf(shortest)]);
     });
     return { tiles, matches };

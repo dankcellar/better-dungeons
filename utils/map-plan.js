@@ -6,6 +6,13 @@ import { getGap } from "./tiles.js";
 // Small rooms next to them join later.
 const MIN_AREA_ROOMS = 5;
 
+// Every room with at most this many tiles between its floor and the edge of the map can
+// be the first one.
+const MAX_EDGE_DISTANCE = 8;
+
+// The final room is one of the largest rooms that suit it. This is their share.
+const FINAL_ROOM_SHARE = 0.25;
+
 // How often the themes are chosen, to find some with a first and a final room that
 // fit.
 const THEME_TRIES = 8;
@@ -27,6 +34,22 @@ const getLowest = (items, getValue) => {
   const values = items.map(getValue);
   const lowest = Math.min(...values);
   return items.filter((_, index) => values[index] === lowest);
+};
+
+/**
+ * Finds the rooms that can be the final one: some of the largest that suit it. The
+ * largest of all is only the final room on some maps, so it can also be something else.
+ * @param {Array<Object>} floors - Floors of the rooms, from the largest to the smallest.
+ * @param {function(string | null, string, Object): boolean} hasRoom - See planMap().
+ * @returns {number[]} Indexes of one or more rooms.
+ */
+const findFinalRooms = (floors, hasRoom) => {
+  const suitable = [...floors.keys()].filter((room) =>
+    hasRoom(null, "final", floors[room]),
+  );
+  return suitable.length === 0
+    ? [0]
+    : suitable.slice(0, Math.ceil(suitable.length * FINAL_ROOM_SHARE));
 };
 
 /**
@@ -91,14 +114,15 @@ const walk = (joined, start) => {
 };
 
 /**
- * Finds a room at the edge of the map that is far away from the final room.
+ * Picks a room near the edge of the map that is far away from the final room.
  * @param {Array<Object>} floors - Floors of the rooms.
  * @param {Array<Array<number>>} joined - Result of joinRooms().
  * @param {number} final - Index of the final room.
  * @param {{width: number, length: number}} map - Size of the map.
+ * @param {function(): number} random - Returns a number from 0 to 1, without 1.
  * @returns {number} Index of the start room.
  */
-const findStart = (floors, joined, final, map) => {
+const findStart = (floors, joined, final, map, random) => {
   const { order, parents } = walk(joined, final);
   const distances = floors.map(() => 0);
   order.slice(1).forEach((room) => {
@@ -112,7 +136,10 @@ const findStart = (floors, joined, final, map) => {
   const far = order.filter((room) => distances[room] >= 0.75 * farthest);
   const getEdgeDistance = ({ x, y, width, length }) =>
     Math.min(x, y, map.width - x - width, map.length - y - length);
-  return getLowest(far, (room) => getEdgeDistance(floors[room]))[0];
+  return pick(
+    getLowest(far, (room) => Math.max(MAX_EDGE_DISTANCE, getEdgeDistance(floors[room]))),
+    random,
+  );
 };
 
 /**
@@ -251,13 +278,9 @@ const chooseLoops = (floors, joined, progress, final, random) => {
  * @returns {Object} The plan.
  */
 const planMap = (floors, map, hasRoom, random) => {
-  // The largest room where a final room fits.
-  const final = Math.max(
-    0,
-    floors.findIndex((floor) => hasRoom(null, "final", floor)),
-  );
+  const final = pick(findFinalRooms(floors, hasRoom), random);
   const joined = joinRooms(floors, final);
-  const start = findStart(floors, joined, final, map);
+  const start = findStart(floors, joined, final, map, random);
   const { order, parents } = walk(joined, start);
 
   const mainPath = [final];

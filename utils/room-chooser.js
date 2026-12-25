@@ -60,13 +60,14 @@ const POINTS = {
   MATCHING_THEME: 50,
   THEME_OF_NEIGHBOR: 40,
   DEAD_END_ON_WAY: -500,
-  MISSING_ENTRANCE: -20,
+  MISSING_SIDE: -10,
+  UNUSED_SIDE: -5,
   PAIR: 9,
   WAY_KIND_ON_WAY: 8,
   END_KIND_ON_WAY: -8,
   LINK_AT_END: -12,
   SAME_KIND_IN_AREA: -4,
-  RANDOM: 8,
+  RANDOM: 20,
 };
 
 /**
@@ -112,9 +113,11 @@ export const rateRoom = (room, place, useCount, random) => {
   const isSpecial = SPECIAL_KINDS.includes(kind);
   const isOnWay = place.role === "way";
   const isAtEnd = place.wayCount < 2;
-  // Every hallway should have its own side of the room.
+  // Every hallway should have its own side of the room, without closed entrances on
+  // the other sides.
   const sides = new Set(room.layouts[0].entrances.map(({ dx, dy }) => 2 * dx + dy));
-  const missing = Math.max(0, place.wayCount - sides.size);
+  const missingSides = Math.max(0, place.wayCount - sides.size);
+  const unusedSides = Math.max(0, sides.size - place.wayCount);
   const sameTheme = place.neighbors.filter((other) => other.theme === room.theme);
   const pairs = place.neighbors.filter((other) => isPair(kind, other.kind));
   const sameKind = place.areaRooms.filter((other) => other.kind === kind);
@@ -126,7 +129,8 @@ export const rateRoom = (room, place, useCount, random) => {
     [POINTS.SPECIAL_PLACE, isSpecial && kind === place.role],
     [POINTS.SPECIAL_KIND_ELSEWHERE, isSpecial && kind !== place.role],
     [POINTS.DEAD_END_ON_WAY, isOnWay && sides.size < 2],
-    [POINTS.MISSING_ENTRANCE, missing],
+    [POINTS.MISSING_SIDE, missingSides],
+    [POINTS.UNUSED_SIDE, unusedSides],
     [POINTS.PAIR, pairs.length],
     [POINTS.WAY_KIND_ON_WAY, isOnWay && WAY_KINDS.includes(kind)],
     [POINTS.END_KIND_ON_WAY, isOnWay && END_KINDS.includes(kind)],
