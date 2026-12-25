@@ -14,6 +14,14 @@
 - smoothStepAroundRooms() should operate on wall and walkable cells without destroying room intent.
 - Final createDungeonSteps() return uses fillWalkable() to normalize leftover walkable noise.
 
+## Pre-made Rooms
+
+- Pre-made rooms are off by default. Without the option, the maps of a seed must stay the same.
+- createPremadeRooms() replaces createRooms(), fillRooms() and createHallways(). When no pre-made room fits, the normal steps run instead.
+- The drawings are in the rooms folder, one file per theme. README.md lists the rules for a drawing.
+- The floor sides are Fibonacci numbers. Every size in PREMADE_ROOM_SIZES needs at least one drawing.
+- Adding, removing or reordering drawings changes the maps of every seed that uses pre-made rooms.
+
 ## Design Guidance
 
 - Prefer clear rectangular-room rules over heuristic complexity.

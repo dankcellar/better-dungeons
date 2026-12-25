@@ -2,7 +2,7 @@
 
 ## Use This Skill When
 
-- Editing createHallways(), findPathBetweenPoints(), carveWideHallway(), createDoors(), createInteriors(), or connectivity helpers.
+- Editing createHallways(), findPathBetweenPoints(), carveWideHallway(), carvePremadeHallways(), utils/route-finder.js, or connectivity helpers.
 - Changing how rooms are connected or which rooms are considered reachable.
 
 ## Connectivity Contract
@@ -27,23 +27,12 @@
 - For diagonal motion, stamp orthogonal companion cells to avoid thin diagonal cuts.
 - Deduplicate carved cells using coordinate-key sets.
 
-## Door Rules
+## Pre-made Room Hallways
 
-- Doors are off by default and use no random numbers, so they never change the rooms of a seed.
-- A door stands on the edge between two tiles. With doors, every other edge between a room and a tile outside it counts as a wall.
-- Every hallway route must cross room borders only at doors or along a border that has one, so all rooms stay reachable.
-- A straight border between the same two areas has one door at most.
-
-## Interior Rules
-
-- Interiors are off by default and need doors. They are added after the hallways and their doors. Hallway tiles and the places of those doors never change, but a door can then belong to a side room.
-- The rule that routes cross room borders only at doors holds before interiors are added. Afterwards, rooms stay reachable through the inner doors.
-- Random choices come from a separate generator, not from dungeon.prng.
-- The main room keeps the room index, and side rooms are added to the end of rooms.
-- Every space stays one connected area that is two tiles wide everywhere. Both tiles of a door stay in the same space.
-- Every side room gets exactly one inner door, so all floor stays reachable.
-- Solid tiles are never next to a hallway or another room, and never leave two tiles that touch only at a corner.
-- The drawings are in utils/interiors.js. Adding, removing or reordering drawings changes the interiors of every seed.
+- Hallways between pre-made rooms use RouteFinder instead of the A* pathfinders. A route is a list of 2x2 blocks. It may dig through rock, which only costs more than open cave.
+- They never touch a room or its outer wall, except at an entrance. The spacing between rooms always leaves space for a hallway, so every room can be reached.
+- An entrance stays a wall until a hallway leads to it.
+- Two entrance doors are never close to each other.
 
 ## Typical Pitfalls
 
@@ -55,5 +44,5 @@
 ## Minimal Verification Pass
 
 - Zero rooms: connectedRooms and paths should both be empty.
-- One room: without interiors, connectedRooms should include only index 0. Paths should be empty.
+- One room: connectedRooms should include only index 0 and paths should be empty.
 - Multiple rooms: connectedRooms length should monotonically increase after hallway carving.

@@ -226,7 +226,6 @@
 
       .canvas-panel {
         position: relative;
-        overflow: hidden;
       }
 
       .canvas-panel::after {
@@ -240,18 +239,39 @@
 
       canvas {
         display: block;
+        scroll-margin-top: 2rem;
         width: 100%;
         max-width: 100%;
         height: auto;
         border-radius: 10px;
         border: 1px solid var(--border);
         background: #f3f0e5;
+        image-rendering: pixelated;
       }
 
       #canvas-shell {
         width: 100%;
         margin-top: 0.9rem;
         overflow: auto;
+      }
+
+      #room-name {
+        /* Stays in view while the map is scrolled. */
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        margin: 0.35rem 0 0;
+        background: #f7faf7;
+        min-height: 1.4em;
+        font-size: 0.92rem;
+        color: var(--muted);
+      }
+
+      #room-list {
+        margin: 0.7rem 0 0;
+        font-size: 0.84rem;
+        line-height: 1.5;
+        color: var(--muted);
       }
 
       @media (max-width: 980px) {
@@ -334,13 +354,8 @@
             </div>
 
             <label class="check">
-              <input type="checkbox" id="doors-input" />
-              Add doors to rooms
-            </label>
-
-            <label class="check">
-              <input type="checkbox" id="interiors-input" />
-              Add pre-made interiors (needs doors)
+              <input type="checkbox" id="premade-rooms-input" checked />
+              Use pre-made rooms
             </label>
 
             <button type="submit" id="btn-generate" class="generate">
@@ -388,9 +403,11 @@
 
         <section class="panel canvas-panel">
           <h2>Dungeon View</h2>
+          <p id="room-name"></p>
           <div id="canvas-shell">
             <canvas id="canvas" role="img" aria-label="Dungeon map"></canvas>
           </div>
+          <p id="room-list"></p>
         </section>
       </section>
     </main>
@@ -398,32 +415,23 @@
     <script type="text/javascript">
       const width = 100;
       const height = 100;
-      // Red, green and blue per tile value: walkable, wall, room, hallway.
+      // Red, green and blue per tile value: walkable, wall, room, hallway, door.
       const TILE_COLORS = [
         [0xe8, 0xe8, 0xd6],
         [0x2f, 0x4f, 0x4f],
         [0xb3, 0xd8, 0xee],
         [0x8f, 0xbc, 0x8f],
+        [0xb4, 0x46, 0x0f],
       ];
 
-      const WALL = 1;
-      const TILE_SIZE = 16;
-      const styles = getComputedStyle(document.documentElement);
-      const wallColor = styles.getPropertyValue("--wall");
-      const doorColor = styles.getPropertyValue("--door");
+      const ROOM_NAME_HINT = "Point at a room to see its name.";
 
-      // The tiles are drawn at one pixel each, then scaled up onto the canvas.
-      const tileCanvas = document.createElement("canvas");
-      tileCanvas.width = width;
-      tileCanvas.height = height;
-      const tileContext = tileCanvas.getContext("2d");
-      const image = tileContext.createImageData(width, height);
-
+      // One canvas pixel per tile. CSS scales the canvas up to the panel width.
       const canvas = document.getElementById("canvas");
-      canvas.width = width * TILE_SIZE;
-      canvas.height = height * TILE_SIZE;
+      canvas.width = width;
+      canvas.height = height;
       const context = canvas.getContext("2d");
-      context.imageSmoothingEnabled = false;
+      const image = context.createImageData(width, height);
 
       const controls = document.getElementById("controls");
       const statusText = document.getElementById("status");
@@ -434,11 +442,14 @@
       const minLengthInput = document.getElementById("min-length-input");
       const minWidthInput = document.getElementById("min-width-input");
       const seedInput = document.getElementById("seed-input");
-      const doorsInput = document.getElementById("doors-input");
-      const interiorsInput = document.getElementById("interiors-input");
+      const premadeRoomsInput = document.getElementById("premade-rooms-input");
+      const roomNameText = document.getElementById("room-name");
+      const roomListText = document.getElementById("room-list");
       const progressBar = document.getElementById("generation-progress");
 
       let isGenerating = false;
+      // The finished dungeon on the canvas, or null while one is generated.
+      let shownDungeon = null;
 
       /**
        * Returns the user-facing stage label for an upcoming generator step.
@@ -479,60 +490,7 @@
       };
 
       /**
-       * Draws a line on the edge between two neighboring tiles.
-       * @param {{x: number, y: number}} a - A tile.
-       * @param {{x: number, y: number}} b - The tile right next to it.
-       * @param {number} thickness - Line width as a part of a tile.
-       */
-      const drawEdge = (a, b, thickness) => {
-        const x = Math.max(a.x, b.x) * TILE_SIZE;
-        const y = Math.max(a.y, b.y) * TILE_SIZE;
-        const size = thickness * TILE_SIZE;
-        if (a.x === b.x) {
-          context.fillRect(x, y - size / 2, TILE_SIZE, size);
-        } else {
-          context.fillRect(x - size / 2, y, size, TILE_SIZE);
-        }
-      };
-
-      /**
-       * Draws a wall on every edge where a room meets another open area.
-       * @param {Object} dungeon - The dungeon state.
-       */
-      const drawRoomWalls = ({ grid, roomIndexes }) => {
-        context.fillStyle = wallColor;
-        const drawWall = (a, b) => {
-          if (
-            roomIndexes[a.y][a.x] !== roomIndexes[b.y][b.x] &&
-            grid[a.y][a.x] !== WALL &&
-            grid[b.y][b.x] !== WALL
-          ) {
-            drawEdge(a, b, 0.25);
-          }
-        };
-        for (let y = 1; y < height; y += 1) {
-          for (let x = 1; x < width; x += 1) {
-            drawWall({ x: x - 1, y }, { x, y });
-            drawWall({ x, y: y - 1 }, { x, y });
-          }
-        }
-      };
-
-      /**
-       * Draws every door over the room walls.
-       * @param {Object} dungeon - The dungeon state.
-       */
-      const drawDoors = ({ doors }) => {
-        context.fillStyle = doorColor;
-        doors.forEach(({ inside, outside }) => {
-          inside.forEach((tile, index) => {
-            drawEdge(tile, outside[index], 0.5);
-          });
-        });
-      };
-
-      /**
-       * Draws the dungeon onto the canvas.
+       * Draws the dungeon grid onto the canvas.
        * @param {Object} dungeon - The dungeon state.
        */
       const drawDungeon = (dungeon) => {
@@ -547,12 +505,35 @@
             offset += 4;
           });
         });
-        tileContext.putImageData(image, 0, 0);
-        context.drawImage(tileCanvas, 0, 0, canvas.width, canvas.height);
-        if (dungeon.doors.length > 0) {
-          drawRoomWalls(dungeon);
-          drawDoors(dungeon);
+        context.putImageData(image, 0, 0);
+      };
+
+      /**
+       * Shows the names of all pre-made rooms on the map.
+       * @param {Object | null} dungeon - The finished dungeon, or null for none.
+       */
+      const showRoomNames = (dungeon) => {
+        const names = (dungeon?.roomNames ?? []).filter((name) => name !== null);
+        shownDungeon = names.length > 0 ? dungeon : null;
+        roomNameText.textContent = names.length > 0 ? ROOM_NAME_HINT : "";
+        roomListText.textContent =
+          names.length > 0 ? `On this map: ${names.join(", ")}.` : "";
+      };
+
+      /**
+       * Shows the name of the room under the pointer.
+       * @param {PointerEvent} event - An event on the canvas.
+       */
+      const showRoomNameAt = ({ clientX, clientY }) => {
+        if (shownDungeon === null) {
+          return;
         }
+        const map = canvas.getBoundingClientRect();
+        const x = Math.floor(((clientX - map.left) / map.width) * width);
+        const y = Math.floor(((clientY - map.top) / map.height) * height);
+        const room = shownDungeon.roomIndexes[y]?.[x];
+        roomNameText.textContent =
+          shownDungeon.roomNames[room] ?? ROOM_NAME_HINT;
       };
 
       /**
@@ -590,6 +571,7 @@
         // Not the disabled attribute, which would take keyboard focus away.
         btnGenerate.setAttribute("aria-disabled", "true");
         statusText.textContent = `Generating a ${width} by ${height} dungeon`;
+        showRoomNames(null);
         showCanvas();
 
         const typedSeed = seedInput.value.trim();
@@ -614,17 +596,14 @@
 
         const finishGeneration = (dungeon) => {
           drawDungeon(dungeon);
+          showRoomNames(dungeon);
           progressBar.max = totalSteps;
           progressBar.value = totalSteps;
-          const count = (items, name) =>
-            `${items.length} ${items.length === 1 ? name : `${name}s`}`;
-          const doorText = dungeon.options.doors
-            ? ` and ${count(dungeon.doors, "door")}`
-            : "";
+          const roomCount = dungeon.rooms.length;
           const summary =
-            dungeon.rooms.length === 0
+            roomCount === 0
               ? "No room of this size fits, so the map is all wall. Try smaller rooms or less wall."
-              : `${count(dungeon.rooms, "room")}${doorText} generated in ${Math.round(generationTime)} ms.`;
+              : `${roomCount} ${roomCount === 1 ? "room" : "rooms"} generated in ${Math.round(generationTime)} ms.`;
           endRun(`${summary} Seed: ${seed}`);
         };
 
@@ -675,22 +654,14 @@
             minWidthInput.valueAsNumber,
             minLengthInput.valueAsNumber,
             seed,
-            {
-              doors: doorsInput.checked,
-              interiors: interiorsInput.checked,
-            },
+            { premadeRooms: premadeRoomsInput.checked },
           );
           queueNextStep();
         });
       };
 
-      // Interiors have side rooms with doors, so one checkbox follows the other.
-      interiorsInput.addEventListener("change", () => {
-        doorsInput.checked = doorsInput.checked || interiorsInput.checked;
-      });
-      doorsInput.addEventListener("change", () => {
-        interiorsInput.checked = interiorsInput.checked && doorsInput.checked;
-      });
+      canvas.addEventListener("pointermove", showRoomNameAt);
+      canvas.addEventListener("pointerdown", showRoomNameAt);
 
       controls.addEventListener("submit", (event) => {
         event.preventDefault();
