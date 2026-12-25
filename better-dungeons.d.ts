@@ -22,8 +22,16 @@ export interface Door {
 }
 
 export interface DungeonOptions {
-  /** Adds doors where hallways enter rooms. Off by default. */
+  /**
+   * Adds doors where hallways enter rooms. Off by default, but turned on by
+   * splitRooms.
+   */
   doors?: boolean;
+  /**
+   * Splits large rooms into two rooms with a wall and a door between them. Off
+   * by default. Cannot be combined with doors: false.
+   */
+  splitRooms?: boolean;
 }
 
 export interface Dungeon {

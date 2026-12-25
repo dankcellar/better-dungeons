@@ -338,6 +338,11 @@
               Add doors to rooms
             </label>
 
+            <label class="check">
+              <input type="checkbox" id="split-input" />
+              Split large rooms in two (needs doors)
+            </label>
+
             <button type="submit" id="btn-generate" class="generate">
               Generate Dungeon
             </button>
@@ -430,6 +435,7 @@
       const minWidthInput = document.getElementById("min-width-input");
       const seedInput = document.getElementById("seed-input");
       const doorsInput = document.getElementById("doors-input");
+      const splitInput = document.getElementById("split-input");
       const progressBar = document.getElementById("generation-progress");
 
       let isGenerating = false;
@@ -669,11 +675,19 @@
             minWidthInput.valueAsNumber,
             minLengthInput.valueAsNumber,
             seed,
-            { doors: doorsInput.checked },
+            { doors: doorsInput.checked, splitRooms: splitInput.checked },
           );
           queueNextStep();
         });
       };
+
+      // Split rooms are joined by doors, so one checkbox follows the other.
+      splitInput.addEventListener("change", () => {
+        doorsInput.checked = doorsInput.checked || splitInput.checked;
+      });
+      doorsInput.addEventListener("change", () => {
+        splitInput.checked = splitInput.checked && doorsInput.checked;
+      });
 
       controls.addEventListener("submit", (event) => {
         event.preventDefault();

@@ -17,6 +17,10 @@ const OUT_OF_BOUNDS_HALLWAY_COST = 1000;
 // Value in dungeon.roomIndexes for tiles that belong to no room.
 const NO_ROOM = -1;
 
+// Smallest width and length of each part of a split room, so that tiny rooms are
+// not split when the minimum room size is lower.
+const MIN_SPLIT_SIZE = 3;
+
 /**
  * Copies a grid row by row so each generation step gets its own snapshot.
  * @param {number[][]} grid - Grid to copy.
@@ -87,18 +91,24 @@ const toProbability = (name, value) => {
 
 /**
  * Validates the optional features and fills in their defaults.
- * @param {{doors?: boolean}} options - Value passed by the caller.
- * @returns {{doors: boolean}} Every option with its value.
+ * @param {{doors?: boolean, splitRooms?: boolean}} options - Value passed by the caller.
+ * @returns {{doors: boolean, splitRooms: boolean}} Every option with its value.
  */
 const toOptions = (options) => {
   if (typeof options !== "object" || options === null) {
     throw new TypeError(`options must be an object, got ${String(options)}`);
   }
-  const { doors = false } = options;
-  if (typeof doors !== "boolean") {
-    throw new TypeError(`options.doors must be true or false, got ${String(doors)}`);
+  // The parts of a split room are joined by a door, so splitting turns doors on.
+  const { splitRooms = false, doors = splitRooms } = options;
+  Object.entries({ splitRooms, doors }).forEach(([name, value]) => {
+    if (typeof value !== "boolean") {
+      throw new TypeError(`options.${name} must be true or false, got ${String(value)}`);
+    }
+  });
+  if (splitRooms && !doors) {
+    throw new TypeError("options.doors must not be false when options.splitRooms is true");
   }
-  return { doors };
+  return { doors, splitRooms };
 };
 
 class Dungeon {
@@ -110,7 +120,7 @@ class Dungeon {
    * @param {number} minRoomWidth - The minimum required width for a valid room.
    * @param {number} minRoomLength - The minimum required length for a valid room.
    * @param {string} seed - The string seed for the random number generator.
-   * @param {{doors?: boolean}} options - Optional features, all off by default.
+   * @param {{doors?: boolean, splitRooms?: boolean}} options - Optional features, all off by default.
    * @throws {TypeError|RangeError} When a numeric argument is missing or out of
    *   range, or an option is invalid.
    */
@@ -215,8 +225,8 @@ class Dungeon {
     }
 
     if (roomCenters.length === 1) {
-      this.connectedRooms = [0];
       this.paths = [];
+      this.finishRooms([]);
       return;
     }
 
@@ -266,20 +276,181 @@ class Dungeon {
     this.grid = nextGrid;
     this.fillRooms();
     this.paths = nextPaths;
+    this.finishRooms(routes);
+  }
+
+  /**
+   * Splits rooms and adds doors if those options are on, then checks which rooms
+   * are connected.
+   * @param {Array<Array<{x: number, y: number}>>} routes - Path of each hallway
+   *   before it was widened, from room to room.
+   */
+  finishRooms(routes) {
     if (this.options.doors) {
-      this.createDoors(routes);
+      const innerRoutes = this.options.splitRooms ? this.splitRooms() : [];
+      this.createDoors([...routes, ...innerRoutes]);
       this.closeUnusedHallways();
     }
     this.connectedRooms = this.getConnectedRoomIndexes();
   }
 
   /**
-   * Places a door wherever a hallway route enters or leaves a room. With doors,
-   * the rest of every room border counts as a wall. A border gets one door at
-   * most, which keeps every route whole because both sides of a border can be
-   * walked along its full length.
+   * Divides every room with enough space into two rooms along a straight line.
+   * The left or upper part keeps the index of the room, and the other part is
+   * added to the end of this.rooms.
+   * @returns {Array<Array<{x: number, y: number}>>} A route of two tiles across
+   *   each inner wall, so that every inner wall gets a door.
+   */
+  splitRooms() {
+    // A separate generator, so splitting takes no random numbers from this.prng.
+    const prng = mulberry(hashString(String(this.seed), 1));
+    const getRandomItem = (items) => items[Math.floor(prng() * items.length)];
+    const splitRanges = this.getSplitRanges();
+    const rooms = this.rooms.slice();
+    const routes = [];
+
+    this.rooms.forEach((room, index) => {
+      const walls = this.getInnerWalls(room, splitRanges[index]);
+      if (walls.length === 0) {
+        return;
+      }
+
+      const { from, to } = getRandomItem(getRandomItem(walls));
+      const isInFirstPart = (cell) =>
+        from.y === to.y ? cell.x < to.x : cell.y < to.y;
+      rooms[index] = room.filter((cell) => isInFirstPart(cell));
+      rooms.push(room.filter((cell) => !isInFirstPart(cell)));
+      routes.push([from, to]);
+    });
+
+    this.rooms = rooms;
+    this.roomIndexes = this.getRoomIndexes();
+    this.roomCenters = this.getRoomCenters();
+    return routes;
+  }
+
+  /**
+   * Finds where each room can be split so that each part fits a room of the
+   * minimum size, where a minimum below MIN_SPLIT_SIZE counts as that size.
+   * @returns {Array<{minX: number, maxX: number, minY: number, maxY: number}>}
+   *   For each room, the columns and rows at which its second part can start.
+   *   Nothing fits where a minimum is above its maximum.
+   */
+  getSplitRanges() {
+    const width = this.gridWidth;
+    const partWidth = Math.max(this.minRoomWidth, MIN_SPLIT_SIZE);
+    const partLength = Math.max(this.minRoomLength, MIN_SPLIT_SIZE);
+    const ranges = this.rooms.map(() => ({
+      minX: Number.POSITIVE_INFINITY,
+      maxX: Number.NEGATIVE_INFINITY,
+      minY: Number.POSITIVE_INFINITY,
+      maxY: Number.NEGATIVE_INFINITY,
+    }));
+
+    // runRight[i]: number of tiles from tile i to the right in the same room.
+    // rowsDown[i]: number of rows from tile i down that have such a run of at
+    // least partWidth. A part fits at tile i if there are partLength rows.
+    const runRight = new Int32Array(width * this.gridLength);
+    const rowsDown = new Int32Array(width * this.gridLength);
+    // Rooms never touch the edge of the grid, so x + 1 and y + 1 stay inside it.
+    for (let y = this.gridLength - 2; y > 0; y -= 1) {
+      for (let x = width - 2; x > 0; x -= 1) {
+        const room = this.roomIndexes[y][x];
+        if (room === NO_ROOM) {
+          continue;
+        }
+        const index = y * width + x;
+        runRight[index] =
+          this.roomIndexes[y][x + 1] === room ? runRight[index + 1] + 1 : 1;
+        if (runRight[index] >= partWidth) {
+          rowsDown[index] =
+            this.roomIndexes[y + 1][x] === room ? rowsDown[index + width] + 1 : 1;
+        }
+        if (rowsDown[index] >= partLength) {
+          const range = ranges[room];
+          range.minX = Math.min(range.minX, x + partWidth);
+          range.maxX = Math.max(range.maxX, x);
+          range.minY = Math.min(range.minY, y + partLength);
+          range.maxY = Math.max(range.maxY, y);
+        }
+      }
+    }
+    return ranges;
+  }
+
+  /**
+   * Finds the best straight walls to split a room with. Every wall is in one
+   * piece, which also means that each part of the room is one connected area.
+   * @param {Array<{x: number, y: number}>} room - Room cell list, row by row.
+   * @param {{minX: number, maxX: number, minY: number, maxY: number}} range -
+   *   Where the second part can start, from getSplitRanges().
+   * @returns {Array<Array<{from: {x: number, y: number}, to: {x: number, y: number}}>>}
+   *   Walls that are equally good, each as the edges it stands on in order.
+   */
+  getInnerWalls(room, range) {
+    // Edges of every possible wall, by the column or row after the wall.
+    const columns = new Map();
+    const rows = new Map();
+    const addEdge = (walls, line, from, to) => {
+      if (this.roomIndexes[from.y][from.x] !== this.roomIndexes[to.y][to.x]) {
+        return;
+      }
+      if (!walls.has(line)) {
+        walls.set(line, []);
+      }
+      walls.get(line).push({ from, to });
+    };
+    room.forEach((cell) => {
+      const { x, y } = cell;
+      if (x >= range.minX && x <= range.maxX) {
+        addEdge(columns, x, { x: x - 1, y }, cell);
+      }
+      if (y >= range.minY && y <= range.maxY) {
+        addEdge(rows, y, { x, y: y - 1 }, cell);
+      }
+    });
+
+    let bestWalls = [];
+    let bestScore = Number.POSITIVE_INFINITY;
+    [...columns.values(), ...rows.values()].forEach((wall) => {
+      const first = wall[0];
+      const last = wall[wall.length - 1];
+      const stepX = first.from.x === first.to.x ? 1 : 0;
+      const stepY = 1 - stepX;
+      const distance = last.to.x - first.to.x + last.to.y - first.to.y;
+      if (distance !== wall.length - 1) {
+        // A cutout breaks the wall into two pieces.
+        return;
+      }
+
+      // A wall that ends in the middle of an opening would block a part of it.
+      const isOpening = ({ from, to }, offset) =>
+        [from, to].every(
+          ({ x, y }) =>
+            this.grid[y + stepY * offset][x + stepX * offset] > TILE.WALL,
+        );
+      const openings = isOpening(first, -1) + isOpening(last, 1);
+      // Walls with fewer openings always win, then shorter ones.
+      const score =
+        openings * (this.gridWidth + this.gridLength) + wall.length;
+      if (score < bestScore) {
+        bestScore = score;
+        bestWalls = [];
+      }
+      if (score === bestScore) {
+        bestWalls.push(wall);
+      }
+    });
+    return bestWalls;
+  }
+
+  /**
+   * Places a door wherever a route enters or leaves a room. With doors, the rest
+   * of every room border counts as a wall. A border gets one door at most, which
+   * keeps every route whole because both sides of a border can be walked along
+   * its full length.
    * @param {Array<Array<{x: number, y: number}>>} routes - Path of each hallway
-   *   before it was widened, from room to room.
+   *   before it was widened, from room to room, and the routes from splitRooms().
    */
   createDoors(routes) {
     const doors = [];
@@ -1675,7 +1846,7 @@ function* runSteps(dungeon) {
  * @param {number} minRoomWidth - The minimum required width for a valid room.
  * @param {number} minRoomLength - The minimum required length for a valid room.
  * @param {string} seed - The string seed for the random number generator.
- * @param {{doors?: boolean}} [options] - Optional features, all off by default.
+ * @param {{doors?: boolean, splitRooms?: boolean}} [options] - Optional features, all off by default.
  * @returns {Generator<Dungeon, Dungeon>} Generator that runs one step per next() call.
  * @throws {TypeError|RangeError} When a numeric argument is missing or out of
  *   range, or an option is invalid.
@@ -1710,7 +1881,7 @@ export function createDungeonSteps(
  * @param {number} minRoomWidth - The minimum required width for a valid room.
  * @param {number} minRoomLength - The minimum required length for a valid room.
  * @param {string} seed - The string seed for the random number generator.
- * @param {{doors?: boolean}} [options] - Optional features, all off by default.
+ * @param {{doors?: boolean, splitRooms?: boolean}} [options] - Optional features, all off by default.
  * @returns {Dungeon} The final state of the dungeon.
  * @throws {TypeError|RangeError} When a numeric argument is missing or out of
  *   range, or an option is invalid.

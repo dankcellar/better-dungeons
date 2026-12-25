@@ -18,7 +18,7 @@ Rooms and hallways follow these rules:
 - `dungeon.roomCenters` holds the tile closest to the middle of each room, and it is always inside that room.
 - If the cave has space for a room of the minimum size, the dungeon has at least one room. If not, `dungeon.rooms` is empty and the whole grid is wall.
 
-With the `doors` option, rooms also get [doors](#doors).
+With the `doors` option, rooms also get [doors](#doors). With the `splitRooms` option, [large rooms are split in two](#split-rooms).
 
 Check out the [better-dungeons interactive demo](https://dankcellar.github.io/better-dungeons/)
 
@@ -56,7 +56,7 @@ file.end();
 | `percentWalls` | Chance for a tile to start as a wall, from `0` to `1` |
 | `minRoomWidth`, `minRoomLength` | Smallest room size, 0 or more. Fractions are rounded up |
 | `seed` | Any string or number. The same arguments and seed always give the same dungeon, also when the seed is left out |
-| `options` | Optional object. `{ doors: true }` adds [doors](#doors), which are off by default |
+| `options` | Optional object. `{ doors: true }` adds [doors](#doors), and `{ splitRooms: true }` adds doors and [splits large rooms](#split-rooms). Both are off by default |
 
 Numbers can also be passed as numeric strings. A missing or out-of-range number throws an error that names the argument, and so does an option with the wrong type. To use `options` without a seed, pass `undefined` as the seed.
 
@@ -100,9 +100,20 @@ Some details of the map differ from the one without doors:
 - Two rooms, or two hallways, can touch only at a corner. There is never a door at such a spot.
 - A route in `dungeon.paths` can cross the side of a room next to its door, instead of through it.
 
+### Split rooms
+
+```js
+const dungeon = createDungeon(100, 100, 0.3, 5, 5, "my seed", { splitRooms: true });
+```
+
+Every large room is split into two rooms, with a straight wall and one door between them. This also turns on [doors](#doors) for the whole map, because the inner wall follows the same rules: it stands between two tiles, and only its door connects them. Passing `doors: false` together with `splitRooms: true` throws an error.
+
+- A room is large when each part has space for a room of the minimum size, where a minimum below 3 counts as 3. A room with a cutout stays whole if every such wall would be broken into two pieces by the cutout.
+- Rooms and hallways are laid out as with only `doors`. Some doors can move or be added. In rare cases a door is left out, or a few hallway tiles stay open or become wall instead.
+- Each part is a room of its own in `dungeon.rooms`, `dungeon.roomIndexes` and `dungeon.roomCenters`. The left or upper part keeps the index of the room, and the other part is added at the end, so all other rooms keep their index.
+
 ## TODO
 
 - Option to prefer more cave or room like features
-- Split large rooms with interior walls and doors
 - Better room creation for more negative space
 - Add pre-made rooms
