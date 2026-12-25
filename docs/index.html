@@ -125,12 +125,14 @@
       }
 
       input,
+      select,
       button {
         font: inherit;
       }
 
       input[type="number"],
-      input[type="text"] {
+      input[type="text"],
+      select {
         width: 100%;
         padding: 0.55rem 0.6rem;
         border: 1px solid var(--border);
@@ -368,6 +370,13 @@
               Use pre-made rooms
             </label>
 
+            <div class="row">
+              <label for="theme-input">Theme of the pre-made rooms</label>
+              <select id="theme-input">
+                <option value="">Mix of themes</option>
+              </select>
+            </div>
+
             <label class="check">
               <input type="checkbox" id="main-path-input" checked />
               Show the main path from A to B
@@ -484,6 +493,7 @@
       const minWidthInput = document.getElementById("min-width-input");
       const seedInput = document.getElementById("seed-input");
       const premadeRoomsInput = document.getElementById("premade-rooms-input");
+      const themeInput = document.getElementById("theme-input");
       const mainPathInput = document.getElementById("main-path-input");
       const roomNameText = document.getElementById("room-name");
       const roomList = document.getElementById("room-list");
@@ -705,7 +715,9 @@
             (_, room) => roomThemes[room] === theme && !mainPath.includes(room),
           );
           if (names.length > 0) {
-            addText(`${getThemeLabel(theme)}: ${names.join(", ")}.`);
+            // A name can be on the map more than once.
+            const uniqueNames = [...new Set(names)];
+            addText(`${getThemeLabel(theme)}: ${uniqueNames.join(", ")}.`);
           }
         });
       };
@@ -853,12 +865,25 @@
             minWidthInput.valueAsNumber,
             minLengthInput.valueAsNumber,
             seed,
-            { premadeRooms: premadeRoomsInput.checked },
+            {
+              premadeRooms: premadeRoomsInput.checked,
+              theme: themeInput.value || null,
+            },
           );
           queueNextStep();
         });
       };
 
+      Object.keys(THEME_COLORS).forEach((theme) => {
+        themeInput.add(new Option(getThemeLabel(theme), theme));
+      });
+      // Only pre-made rooms have a theme.
+      const updateThemeInput = () => {
+        themeInput.disabled = !premadeRoomsInput.checked;
+      };
+      premadeRoomsInput.addEventListener("change", updateThemeInput);
+      // A browser can restore the state of the form when it goes back to the page.
+      window.addEventListener("pageshow", updateThemeInput);
       mainPathInput.addEventListener("change", () => {
         if (shownDungeon !== null) {
           drawFinishedDungeon(shownDungeon);

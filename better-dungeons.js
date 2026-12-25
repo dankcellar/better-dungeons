@@ -4,6 +4,7 @@ import aStar from "./utils/astar.js";
 import openCornerGaps from "./utils/corner-gaps.js";
 import findMainPath from "./utils/main-path.js";
 import createPremadeMap from "./utils/premade-map.js";
+import { THEMES } from "./utils/themes.js";
 import { TILE, getRoomGrid } from "./utils/tiles.js";
 
 // Per-tile cost used when a hallway stamp covers that tile (see
@@ -84,20 +85,27 @@ const toProbability = (name, value) => {
 
 /**
  * Validates the optional features and fills in their defaults.
- * @param {{premadeRooms?: boolean}} options - Value passed by the caller.
- * @returns {{premadeRooms: boolean}} Every option with its value.
+ * @param {{premadeRooms?: boolean, theme?: string | null}} options - Value passed by
+ *   the caller.
+ * @returns {{premadeRooms: boolean, theme: string | null}} Every option with its value.
  */
 const toOptions = (options) => {
   if (typeof options !== "object" || options === null) {
     throw new TypeError(`options must be an object, got ${String(options)}`);
   }
-  const { premadeRooms = false } = options;
+  // Only pre-made rooms have a theme, so choosing one turns them on.
+  const { theme = null, premadeRooms = theme !== null } = options;
   if (typeof premadeRooms !== "boolean") {
     throw new TypeError(
       `options.premadeRooms must be true or false, got ${String(premadeRooms)}`,
     );
   }
-  return { premadeRooms };
+  if (theme !== null && !THEMES.includes(theme)) {
+    throw new RangeError(
+      `options.theme must be one of ${THEMES.join(", ")}, got ${String(theme)}`,
+    );
+  }
+  return { premadeRooms, theme };
 };
 
 class Dungeon {
@@ -109,7 +117,7 @@ class Dungeon {
    * @param {number} minRoomWidth - The minimum required width for a valid room.
    * @param {number} minRoomLength - The minimum required length for a valid room.
    * @param {string} seed - The string seed for the random number generator.
-   * @param {{premadeRooms?: boolean}} options - Optional features, all off by default.
+   * @param {{premadeRooms?: boolean, theme?: string | null}} options - Optional features, all off by default.
    * @throws {TypeError|RangeError} When a numeric argument is missing or out of
    *   range, or an option is invalid.
    */
@@ -276,6 +284,7 @@ class Dungeon {
       this.grid,
       this.minRoomWidth,
       this.minRoomLength,
+      this.options.theme,
       () => this.prng(),
     );
     if (map === null) {
@@ -1429,7 +1438,7 @@ function* runSteps(dungeon) {
  * @param {number} minRoomWidth - The minimum required width for a valid room.
  * @param {number} minRoomLength - The minimum required length for a valid room.
  * @param {string} seed - The string seed for the random number generator.
- * @param {{premadeRooms?: boolean}} [options] - Optional features, all off by default.
+ * @param {{premadeRooms?: boolean, theme?: string | null}} [options] - Optional features, all off by default.
  * @returns {Generator<Dungeon, Dungeon>} Generator that runs one step per next() call.
  * @throws {TypeError|RangeError} When a numeric argument is missing or out of
  *   range, or an option is invalid.
@@ -1464,7 +1473,7 @@ export function createDungeonSteps(
  * @param {number} minRoomWidth - The minimum required width for a valid room.
  * @param {number} minRoomLength - The minimum required length for a valid room.
  * @param {string} seed - The string seed for the random number generator.
- * @param {{premadeRooms?: boolean}} [options] - Optional features, all off by default.
+ * @param {{premadeRooms?: boolean, theme?: string | null}} [options] - Optional features, all off by default.
  * @returns {Dungeon} The final state of the dungeon.
  * @throws {TypeError|RangeError} When a numeric argument is missing or out of
  *   range, or an option is invalid.

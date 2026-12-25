@@ -57,9 +57,9 @@ file.end();
 | `percentWalls` | Chance for a tile to start as a wall, from `0` to `1` |
 | `minRoomWidth`, `minRoomLength` | Smallest room size, 0 or more. Fractions are rounded up |
 | `seed` | Any string or number. The same arguments and seed always give the same dungeon, also when the seed is left out |
-| `options` | Optional object. `{ premadeRooms: true }` uses [pre-made rooms](#pre-made-rooms), which are off by default |
+| `options` | Optional object. `{ premadeRooms: true }` uses [pre-made rooms](#pre-made-rooms), which are off by default. `{ theme: "crypt" }` uses them with [a single theme](#a-single-theme) |
 
-Numbers can also be passed as numeric strings. A missing or out-of-range number throws an error that names the argument, and so does an option with the wrong type. To use `options` without a seed, pass `undefined` as the seed.
+Numbers can also be passed as numeric strings. A missing or out-of-range number throws an error that names the argument, and so does an option with a wrong value. To use `options` without a seed, pass `undefined` as the seed.
 
 `createDungeonSteps` takes the same arguments and returns a generator that runs one step at a time, for example to animate the generation:
 
@@ -89,7 +89,7 @@ The cave is filled with rooms from a set of 377 drawings in 8 themes: castle, ga
 The rooms are chosen to form one place that you can walk through:
 
 - **Main path:** you arrive at the edge of the map, for example at a gatehouse, a pier or the mouth of a cave. From there the main path leads to the final room far away, such as a throne room or a dragon's lair. Its hallways are 3 tiles wide where there is space, so it stands out from the side hallways. No hallway leads on from the final room, but side rooms such as a treasure vault can lie behind it. On a small map, or with a high wall density, there may be no space for a gate or a final room. Then another room takes its place.
-- **Areas:** most rooms next to each other share a theme, and `dungeon.roomThemes` has the theme of every room. The theme changes in steps that make sense, for example from the wilds to a crypt to a temple. When a theme has no unused room that suits the place, a room of another theme is used instead. This happens more often with a high wall density, because small rooms run out first.
+- **Areas:** most rooms next to each other share a theme, and `dungeon.roomThemes` has the theme of every room. The theme changes in steps that make sense, for example from the wilds to a crypt to a temple. When a theme has no unused room that suits the place, a room of another theme is used instead. This happens more often with a high wall density, because small rooms run out first. The whole map can also have [a single theme](#a-single-theme).
 - **Neighbors:** rooms that belong together are often next to each other, such as a guard post at the cells or a store room at the kitchen.
 - **Side rooms:** small rooms are attached directly to the side of a hallway, or to another room with a doorway in the shared wall.
 - **Loops:** some rooms get an extra hallway, so there can be more than one way around the map.
@@ -105,6 +105,18 @@ More about the rooms:
 - `dungeon.paths` also has an entry for the entrance of every side room.
 
 The sides of a room are 5, 8, 13 or 21 tiles without its outer wall. These are Fibonacci numbers, so 21 by 13 is a golden rectangle, and it is also the largest size. A map has only a few large rooms and many small ones. The lower the wall density, the more large rooms fit. With 0.3 or less, a map of 100 by 100 tiles usually has one of the largest. The minimum room size still applies, for example `8, 8` leaves out all rooms with a side of 5. If no pre-made room fits into the cave, the map gets normal rooms.
+
+### A single theme
+
+By default a map mixes several themes. The `theme` option gives every room the same one: `castle`, `garrison`, `crypt`, `temple`, `arcane`, `depths`, `wilds` or `rogues`.
+
+```js
+const dungeon = createDungeon(100, 100, 0.3, 5, 5, "my seed", { theme: "crypt" });
+```
+
+- The map still leads from a first room to a final one, and every room fits the theme. With a high wall density, or on a small map, a theme may have no gate or final room that fits. Then another room of the theme takes its place.
+- A theme has only a few rooms of some sizes, mostly small ones, so a name can repeat. Two rooms with the same name have at least 34 tiles between them, unless no other room of the theme fits.
+- The option also turns `premadeRooms` on. With `premadeRooms: false`, the theme has no effect.
 
 ### Adding a room
 

@@ -23,7 +23,7 @@
 - utils/room-kinds.js tells what each room is for. Every room should have exactly one kind.
 - The drawings are in the rooms folder, one file per theme. README.md lists the rules for a drawing.
 - The drawings show architecture only: walls that enclose something or are attached, columns, piers and doorways. Furniture and other objects are left out.
-- The floor sides are Fibonacci numbers. Every size in PREMADE_ROOM_SIZES needs at least one drawing.
+- The floor sides are Fibonacci numbers. Every theme should have drawings of every size in PREMADE_ROOM_SIZES. A map with a single theme leaves out the sizes that its theme does not have.
 - Adding, removing or reordering drawings changes the maps of every seed that uses pre-made rooms.
 
 ## Design Guidance
