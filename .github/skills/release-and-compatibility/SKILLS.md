@@ -12,11 +12,11 @@
 - Output object shape used by consumers:
   - grid
   - rooms
+  - roomNames
   - roomIndexes
   - roomCenters
   - connectedRooms
   - paths
-  - doors
 
 ## Packaging Constraints
 

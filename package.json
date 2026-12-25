@@ -1,6 +1,6 @@
 {
   "name": "better-dungeons",
-  "version": "6.1.0",
+  "version": "7.0.0",
   "description": "A Fast Seedable Procedural Dungeon Generator For Javascript",
   "type": "module",
   "main": "better-dungeons.js",
@@ -14,6 +14,7 @@
   "files": [
     "better-dungeons.js",
     "better-dungeons.d.ts",
+    "rooms/",
     "utils/"
   ],
   "engines": {

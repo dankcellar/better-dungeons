@@ -1,29 +1,18 @@
-/** Tile value: 0 open cave (generation steps only), 1 wall, 2 room, 3 hallway. */
-export type Tile = 0 | 1 | 2 | 3;
+/**
+ * Tile value: 0 open cave (generation steps only), 1 wall, 2 room, 3 hallway,
+ * 4 door, 5 support column. You cannot walk on 1 and 5. Doors and columns only
+ * exist with the premadeRooms option.
+ */
+export type Tile = 0 | 1 | 2 | 3 | 4 | 5;
 
 export interface Point {
   x: number;
   y: number;
 }
 
-/**
- * A door on the edge between a room and what lies next to it. With doors, the
- * rest of every room border counts as a wall.
- */
-export interface Door {
-  /** Index of the room the door belongs to. */
-  room: number;
-  /** Index of the room on the other side, or -1 for a hallway. */
-  otherRoom: number;
-  /** The one or two tiles of the room at the door. */
-  inside: Point[];
-  /** The tiles on the other side: outside[i] is right next to inside[i]. */
-  outside: Point[];
-}
-
 export interface DungeonOptions {
-  /** Adds doors where hallways enter rooms. Off by default. */
-  doors?: boolean;
+  /** Fills the cave with named, pre-made rooms that have doors, columns and inner walls. */
+  premadeRooms?: boolean;
 }
 
 export interface Dungeon {
@@ -37,18 +26,18 @@ export interface Dungeon {
   options: Required<DungeonOptions>;
   /** Tiles, read as grid[y][x]. */
   grid: Tile[][];
-  /** Tiles of each room. */
+  /** Tiles of each room, including its doors but not its columns. */
   rooms: Point[][];
+  /** Name of each room, or null when it is not a pre-made room. */
+  roomNames: (string | null)[];
   /** Same shape as grid: the index into rooms, or -1 outside rooms. */
   roomIndexes: number[][];
-  /** The tile closest to the middle of each room, always inside the room. */
+  /** The tile closest to the middle of each room, always inside the room and never a door. */
   roomCenters: Point[];
   /** Indexes of the rooms that can be reached from each other. */
   connectedRooms: number[];
   /** Tiles of each hallway, including the ones that cross a room. */
   paths: Point[][];
-  /** Doors between rooms and hallways or other rooms. Empty without the doors option. */
-  doors: Door[];
 }
 
 /**

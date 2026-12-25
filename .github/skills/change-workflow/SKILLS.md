@@ -23,13 +23,15 @@
    - 1 wall
    - 2 room
    - 3 hallway
+   - 4 door (pre-made rooms only)
+   - 5 support column, solid (pre-made rooms only)
 5. Ensure related state stays synchronized:
    - rooms
+   - roomNames
    - roomIndexes
    - roomCenters
    - connectedRooms
    - paths
-   - doors
 6. Update README.md only when behavior, tile meanings, or usage changes.
 7. If docs/demo behavior changes, update docs/demo-entry.js and docs/bundle.js together.
 

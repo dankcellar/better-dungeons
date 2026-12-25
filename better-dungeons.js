@@ -1,12 +1,16 @@
 import mulberry from "./utils/mulberry.js";
 import hashString from "./utils/hash.js";
 import aStar from "./utils/astar.js";
+import getPremadeLayouts from "./utils/premade-rooms.js";
+import RouteFinder from "./utils/route-finder.js";
 
 const TILE = {
   WALKABLE: 0,
   WALL: 1,
   ROOM: 2,
   HALLWAY: 3,
+  DOOR: 4,
+  COLUMN: 5,
 };
 
 // Per-tile cost used when a hallway stamp covers that tile (see
@@ -16,6 +20,44 @@ const OUT_OF_BOUNDS_HALLWAY_COST = 1000;
 
 // Value in dungeon.roomIndexes for tiles that belong to no room.
 const NO_ROOM = -1;
+
+// Sizes of the pre-made rooms without their outer walls. The sides are Fibonacci
+// numbers, and the largest room is a golden rectangle. The number of rooms of a
+// size per 10,000 tiles is limited by a Fibonacci number as well, so there are
+// few large rooms and many small ones.
+const PREMADE_ROOM_SIZES = [
+  { short: 13, long: 21, limit: 1 },
+  { short: 13, long: 13, limit: 2 },
+  { short: 8, long: 21, limit: 2 },
+  { short: 5, long: 21, limit: 2 },
+  { short: 8, long: 13, limit: 5 },
+  { short: 5, long: 13, limit: 5 },
+  { short: 8, long: 8, limit: 8 },
+  { short: 5, long: 8, limit: 13 },
+  { short: 5, long: 5, limit: 21 },
+];
+
+// Tiles between two pre-made rooms: their outer walls and a hallway in between.
+const PREMADE_ROOM_SPACING = 4;
+
+// Cost of a hallway to a pre-made room for each 2x2 block along its route.
+const ROUTE_COST = { HALLWAY: 1, CAVE: 3, ROCK: 5 };
+
+// Extra hallways between pre-made rooms, which add loops to the map: the chance
+// for each unused entrance to get one, and the highest cost of its route.
+const LOOP_CHANCE = 0.62;
+const MAX_LOOP_COST = 89;
+
+// Doors to hallways that are closer than this would look like an airlock.
+const MIN_DOOR_DISTANCE = 8;
+
+// Tiles for the symbols in the drawings of pre-made rooms.
+const SYMBOL_TILES = {
+  "#": TILE.WALL,
+  ".": TILE.ROOM,
+  "+": TILE.DOOR,
+  o: TILE.COLUMN,
+};
 
 /**
  * Copies a grid row by row so each generation step gets its own snapshot.
@@ -87,18 +129,20 @@ const toProbability = (name, value) => {
 
 /**
  * Validates the optional features and fills in their defaults.
- * @param {{doors?: boolean}} options - Value passed by the caller.
- * @returns {{doors: boolean}} Every option with its value.
+ * @param {{premadeRooms?: boolean}} options - Value passed by the caller.
+ * @returns {{premadeRooms: boolean}} Every option with its value.
  */
 const toOptions = (options) => {
   if (typeof options !== "object" || options === null) {
     throw new TypeError(`options must be an object, got ${String(options)}`);
   }
-  const { doors = false } = options;
-  if (typeof doors !== "boolean") {
-    throw new TypeError(`options.doors must be true or false, got ${String(doors)}`);
+  const { premadeRooms = false } = options;
+  if (typeof premadeRooms !== "boolean") {
+    throw new TypeError(
+      `options.premadeRooms must be true or false, got ${String(premadeRooms)}`,
+    );
   }
-  return { doors };
+  return { premadeRooms };
 };
 
 class Dungeon {
@@ -110,7 +154,7 @@ class Dungeon {
    * @param {number} minRoomWidth - The minimum required width for a valid room.
    * @param {number} minRoomLength - The minimum required length for a valid room.
    * @param {string} seed - The string seed for the random number generator.
-   * @param {{doors?: boolean}} options - Optional features, all off by default.
+   * @param {{premadeRooms?: boolean}} options - Optional features, all off by default.
    * @throws {TypeError|RangeError} When a numeric argument is missing or out of
    *   range, or an option is invalid.
    */
@@ -137,10 +181,10 @@ class Dungeon {
     this.options = toOptions(options);
 
     this.rooms = [];
+    this.roomNames = [];
     this.roomCenters = [];
     this.connectedRooms = [];
     this.paths = [];
-    this.doors = [];
     this.grid = new Array(this.gridLength)
       .fill(TILE.WALKABLE)
       .map(() => new Array(this.gridWidth).fill(TILE.WALKABLE));
@@ -206,7 +250,6 @@ class Dungeon {
     // Rooms are paired by the middle of their outline, which can lie in a cutout.
     const roomCenters = this.rooms.map((room) => this.getRoomCenter(room));
     this.roomCenters = this.getRoomCenters();
-    this.doors = [];
 
     if (roomCenters.length === 0) {
       this.connectedRooms = [];
@@ -229,7 +272,6 @@ class Dungeon {
     // hallways prefer to share them. Room tiles are restored afterwards.
     const nextGrid = cloneGrid(this.grid);
     const nextPaths = [];
-    const routes = [];
 
     // The pathfinders are reused for every pair. Their per-cell costs are
     // computed once here and then patched around each carved hallway, which
@@ -257,7 +299,6 @@ class Dungeon {
       const widenedPath = this.carveWideHallway(nextGrid, path);
       if (widenedPath.length > 0) {
         nextPaths.push(widenedPath);
-        routes.push(path);
         this.updateHallwayCosts(nextGrid, costs, clearance, widenedPath);
       }
     }
@@ -266,192 +307,18 @@ class Dungeon {
     this.grid = nextGrid;
     this.fillRooms();
     this.paths = nextPaths;
-    if (this.options.doors) {
-      this.createDoors(routes);
-      this.closeUnusedHallways();
-    }
     this.connectedRooms = this.getConnectedRoomIndexes();
-  }
-
-  /**
-   * Places a door wherever a hallway route enters or leaves a room. With doors,
-   * the rest of every room border counts as a wall. A border gets one door at
-   * most, which keeps every route whole because both sides of a border can be
-   * walked along its full length.
-   * @param {Array<Array<{x: number, y: number}>>} routes - Path of each hallway
-   *   before it was widened, from room to room.
-   */
-  createDoors(routes) {
-    const doors = [];
-    // Edges of every border that already has a door.
-    const finishedEdges = new Set();
-    const needsDoor = (from, to) =>
-      this.roomIndexes[from.y][from.x] !== this.roomIndexes[to.y][to.x] &&
-      !finishedEdges.has(this.getEdgeKey(from, to));
-    const addDoor = (from, to) => {
-      if (needsDoor(from, to)) {
-        const border = this.getRoomBorder(from, to);
-        border.edges.forEach((edge) => {
-          finishedEdges.add(this.getEdgeKey(edge.from, edge.to));
-        });
-        doors.push(this.getDoor(border));
-      }
-    };
-
-    routes.forEach((route) => {
-      for (let i = 1; i < route.length; i += 1) {
-        const from = route[i - 1];
-        const to = route[i];
-        // A diagonal step goes around one of its two corners, which are both
-        // open. Take the one that needs fewer new doors. For a straight step
-        // the corners are the two tiles of the step itself.
-        const corners = [
-          { x: to.x, y: from.y },
-          { x: from.x, y: to.y },
-        ];
-        const [first, second] = corners.map(
-          (corner) => needsDoor(from, corner) + needsDoor(corner, to),
-        );
-        const corner = second < first ? corners[1] : corners[0];
-        addDoor(from, corner);
-        addDoor(corner, to);
-      }
-    });
-
-    this.doors = doors;
-  }
-
-  /**
-   * Identifies the edge between two tiles that are next to each other.
-   * @param {{x: number, y: number}} a - A tile.
-   * @param {{x: number, y: number}} b - The tile on the other side of the edge.
-   * @returns {number} The same key for both orders of the tiles.
-   */
-  getEdgeKey(a, b) {
-    const x = Math.max(a.x, b.x);
-    const y = Math.max(a.y, b.y);
-    return (y * this.gridWidth + x) * 2 + (a.x === b.x ? 0 : 1);
-  }
-
-  /**
-   * Finds the straight border between a room and what lies next to it.
-   * @param {{x: number, y: number}} from - Open tile on one side of the border.
-   * @param {{x: number, y: number}} to - Open tile on the other side.
-   * @returns {{edges: Array<{from: {x: number, y: number}, to: {x: number, y: number}}>, index: number}}
-   *   Every edge of the border in order, and the index of the given edge.
-   */
-  getRoomBorder(from, to) {
-    const isHorizontal = from.x === to.x;
-    const move = (tile, offset) =>
-      isHorizontal
-        ? { x: tile.x + offset, y: tile.y }
-        : { x: tile.x, y: tile.y + offset };
-    const isSameArea = (tile, other) =>
-      this.grid[tile.y][tile.x] === this.grid[other.y][other.x] &&
-      this.roomIndexes[tile.y][tile.x] === this.roomIndexes[other.y][other.x];
-    const getEdge = (offset) => ({
-      from: move(from, offset),
-      to: move(to, offset),
-    });
-    const isOnBorder = (edge) =>
-      isSameArea(edge.from, from) && isSameArea(edge.to, to);
-
-    // The outermost tiles of the grid are walls, so both loops stop inside it.
-    const edges = [getEdge(0)];
-    for (let i = 1; isOnBorder(getEdge(i)); i += 1) {
-      edges.push(getEdge(i));
-    }
-    let index = 0;
-    for (let i = -1; isOnBorder(getEdge(i)); i -= 1) {
-      edges.unshift(getEdge(i));
-      index += 1;
-    }
-    return { edges, index };
-  }
-
-  /**
-   * Creates the door for a border. It is two tiles wide like the hallways, or
-   * one when the border is only one tile long.
-   * @param {{edges: Array<{from: {x: number, y: number}, to: {x: number, y: number}}>, index: number}} border
-   *   Border from getRoomBorder(), with the index of the edge to place the door at.
-   * @returns {{room: number, otherRoom: number, inside: Array<{x: number, y: number}>, outside: Array<{x: number, y: number}>}}
-   *   The rooms on both sides and their tiles at the door.
-   */
-  getDoor({ edges, index }) {
-    // A hallway covers its route and the next tile, so the door does as well.
-    const start = Math.max(0, Math.min(index, edges.length - 2));
-    const doorEdges = edges.slice(start, start + 2);
-    const { from, to } = doorEdges[0];
-    const fromRoom = this.roomIndexes[from.y][from.x];
-    const toRoom = this.roomIndexes[to.y][to.x];
-    const fromTiles = doorEdges.map((edge) => edge.from);
-    const toTiles = doorEdges.map((edge) => edge.to);
-    const opensIntoTo =
-      fromRoom === NO_ROOM || (toRoom !== NO_ROOM && toRoom < fromRoom);
-
-    return opensIntoTo
-      ? {
-          room: toRoom,
-          otherRoom: fromRoom,
-          inside: toTiles,
-          outside: fromTiles,
-        }
-      : {
-          room: fromRoom,
-          otherRoom: toRoom,
-          inside: fromTiles,
-          outside: toTiles,
-        };
-  }
-
-  /**
-   * Turns hallway tiles that no door leads to into walls. They are left where a
-   * hallway was widened along the outside of a room it runs through.
-   */
-  closeUnusedHallways() {
-    const used = new Set();
-    const stack = this.doors
-      .filter((door) => door.otherRoom === NO_ROOM)
-      .map((door) => door.outside[0]);
-
-    while (stack.length > 0) {
-      const { x, y } = stack.pop();
-      const key = y * this.gridWidth + x;
-      if (this.grid[y][x] === TILE.HALLWAY && !used.has(key)) {
-        used.add(key);
-        stack.push(
-          { x: x + 1, y },
-          { x: x - 1, y },
-          { x, y: y + 1 },
-          { x, y: y - 1 },
-        );
-      }
-    }
-
-    const nextGrid = cloneGrid(this.grid);
-    for (let y = 0; y < this.gridLength; y += 1) {
-      for (let x = 0; x < this.gridWidth; x += 1) {
-        if (
-          nextGrid[y][x] === TILE.HALLWAY &&
-          !used.has(y * this.gridWidth + x)
-        ) {
-          nextGrid[y][x] = TILE.WALL;
-        }
-      }
-    }
-    this.grid = nextGrid;
-    this.paths = this.paths.map((path) =>
-      path.filter((cell) => nextGrid[cell.y][cell.x] !== TILE.WALL),
-    );
   }
 
   /**
    * Opens every spot where two room or hallway tiles touch only at a corner, so
    * no diagonal step can squeeze between two walls. Edits the grid in place.
    * @param {number[][]} grid - Grid to edit.
+   * @param {Uint8Array} [reserved] - 1 for every tile that has to stay closed.
    */
-  openCornerGaps(grid) {
-    const isOpen = (tile) => tile === TILE.ROOM || tile === TILE.HALLWAY;
+  openCornerGaps(grid, reserved = new Uint8Array(0)) {
+    const isOpen = (tile) => tile >= TILE.ROOM && tile !== TILE.COLUMN;
+    const isReserved = (x, y) => reserved[this.getCellIndex(x, y)] === 1;
     let changed = true;
 
     // Opening a gap can expose another one next to it, so repeat until stable.
@@ -470,13 +337,401 @@ class Dungeon {
             // are never on the border, so this cannot open a border wall.
             const closedTopX = topLeft ? x + 1 : x;
             const closedBottomX = topLeft ? x : x + 1;
-            grid[y][closedTopX] = TILE.HALLWAY;
-            grid[y + 1][closedBottomX] = TILE.HALLWAY;
+            // At the corner of a pre-made room only one of the two can open. The
+            // tile behind it opens too, so the hallway stays two tiles wide.
+            if (isReserved(closedBottomX, y + 1)) {
+              grid[y - 1][closedTopX] = TILE.HALLWAY;
+            } else {
+              grid[y + 1][closedBottomX] = TILE.HALLWAY;
+            }
+            if (isReserved(closedTopX, y)) {
+              grid[y + 2][closedBottomX] = TILE.HALLWAY;
+            } else {
+              grid[y][closedTopX] = TILE.HALLWAY;
+            }
             changed = true;
           }
         }
       }
     }
+  }
+
+  /**
+   * Fills the cave with pre-made rooms and connects them with hallways. Creates
+   * nothing when none of them fits.
+   */
+  createPremadeRooms() {
+    const placedRooms = this.placePremadeRooms();
+    if (placedRooms.length === 0) {
+      return;
+    }
+
+    // Tiles of the rooms and their outer walls, which no hallway can use.
+    const reserved = new Uint8Array(this.gridWidth * this.gridLength);
+    const nextGrid = cloneGrid(this.grid);
+    placedRooms.forEach(({ x, y, rows }) => {
+      rows.forEach((row, offsetY) => {
+        Array.from(row).forEach((symbol, offsetX) => {
+          const isOuterWall =
+            offsetY === 0 ||
+            offsetX === 0 ||
+            offsetY === rows.length - 1 ||
+            offsetX === row.length - 1;
+          // An entrance stays a wall until a hallway leads to it.
+          nextGrid[y + offsetY][x + offsetX] = isOuterWall
+            ? TILE.WALL
+            : SYMBOL_TILES[symbol];
+          reserved[this.getCellIndex(x + offsetX, y + offsetY)] = 1;
+        });
+      });
+    });
+    const entrances = placedRooms.flatMap((placedRoom, room) =>
+      placedRoom.entrances.map((entrance) => ({ ...entrance, room })),
+    );
+    this.carvePremadeHallways(nextGrid, reserved, entrances);
+    this.openCornerGaps(nextGrid, reserved);
+    this.createEntranceDoors(nextGrid, entrances);
+
+    this.rooms = placedRooms.map(({ x, y, rows }) =>
+      getRoomGrid(x, y, rows[0].length, rows.length).filter((cell) =>
+        [TILE.ROOM, TILE.DOOR].includes(nextGrid[cell.y][cell.x]),
+      ),
+    );
+    this.roomNames = placedRooms.map(({ name }) => name);
+    this.grid = nextGrid;
+    this.roomIndexes = this.getRoomIndexes();
+    this.roomCenters = this.getRoomCenters();
+    this.connectedRooms = this.getConnectedRoomIndexes();
+  }
+
+  /**
+   * Chooses pre-made rooms and random places for them in the open cave, from the
+   * largest size to the smallest.
+   * @returns {Array<{name: string, x: number, y: number, rows: string[], entrances: Array<Object>}>}
+   *   The rooms from getPremadeRoom().
+   */
+  placePremadeRooms() {
+    const placedRooms = [];
+    const useCounts = new Map();
+    // Tiles that are in a room or too close to one for another floor.
+    const taken = new Uint8Array(this.gridWidth * this.gridLength);
+    const isFree = ({ x, y, width, length }) => {
+      for (let row = y; row < y + length; row += 1) {
+        for (let column = x; column < x + width; column += 1) {
+          if (taken[this.getCellIndex(column, row)] === 1) {
+            return false;
+          }
+        }
+      }
+      return true;
+    };
+
+    PREMADE_ROOM_SIZES.forEach(({ short, long, limit }) => {
+      const spots = this.getOpenSpots(short, long).concat(
+        short === long ? [] : this.getOpenSpots(long, short),
+      );
+      let roomsLeft = Math.ceil(
+        (limit * this.gridWidth * this.gridLength) / 10000,
+      );
+      while (roomsLeft > 0 && spots.length > 0) {
+        const index = this.getRandomIndex(spots.length);
+        const spot = spots[index];
+        spots[index] = spots[spots.length - 1];
+        spots.pop();
+        if (isFree(spot)) {
+          placedRooms.push(this.getPremadeRoom(spot, useCounts));
+          roomsLeft -= 1;
+          getRoomGrid(
+            spot.x - PREMADE_ROOM_SPACING,
+            spot.y - PREMADE_ROOM_SPACING,
+            spot.width + 2 * PREMADE_ROOM_SPACING,
+            spot.length + 2 * PREMADE_ROOM_SPACING,
+          ).forEach(({ x, y }) => {
+            if (!this.isOutOfBounds(x, y)) {
+              taken[this.getCellIndex(x, y)] = 1;
+            }
+          });
+        }
+      }
+    });
+    return placedRooms;
+  }
+
+  /**
+   * Finds every place in the open cave for a floor of one size.
+   * @param {number} width - Width of the floor.
+   * @param {number} length - Length of the floor.
+   * @returns {Array<{x: number, y: number, width: number, length: number}>} The
+   *   places. None when the size is smaller than the minimum room size.
+   */
+  getOpenSpots(width, length) {
+    const spots = [];
+    if (width < this.minRoomWidth || length < this.minRoomLength) {
+      return spots;
+    }
+    // A hallway has to fit past the room, or it could cut the map in two.
+    const hasWayAround = (start, size, gridSize) =>
+      start >= PREMADE_ROOM_SPACING ||
+      start + size <= gridSize - PREMADE_ROOM_SPACING;
+    // openRows[x]: open tiles from the current row down in that column.
+    const openRows = new Int32Array(this.gridWidth);
+
+    for (let y = this.gridLength - 1; y >= 0; y -= 1) {
+      let openColumns = 0;
+      for (let right = 0; right < this.gridWidth; right += 1) {
+        const isOpen = this.grid[y][right] !== TILE.WALL;
+        openRows[right] = isOpen ? openRows[right] + 1 : 0;
+        openColumns = openRows[right] >= length ? openColumns + 1 : 0;
+        const x = right - width + 1;
+        if (
+          openColumns >= width &&
+          hasWayAround(x, width, this.gridWidth) &&
+          hasWayAround(y, length, this.gridLength)
+        ) {
+          spots.push({ x, y, width, length });
+        }
+      }
+    }
+    return spots;
+  }
+
+  /**
+   * Chooses a pre-made room for a place, in a random direction. Rooms that were
+   * used the least come first, so a name only repeats when all others of the
+   * same size are on the map.
+   * @param {{x: number, y: number, width: number, length: number}} spot - Place of the floor.
+   * @param {Map<string, number>} useCounts - How often each room was used, by name.
+   * @returns {{name: string, x: number, y: number, rows: string[], entrances: Array<Object>}}
+   *   The room with the position of its outer wall and the entrances that a
+   *   hallway can reach.
+   */
+  getPremadeRoom(spot, useCounts) {
+    const layouts = getPremadeLayouts(spot.width, spot.length)
+      .map((layout) => ({
+        ...layout,
+        entrances: this.getReachableEntrances(layout.entrances, spot),
+      }))
+      .filter(({ entrances }) => entrances.length > 0);
+
+    const names = [...new Set(layouts.map((layout) => layout.name))];
+    const getUseCount = (name) => useCounts.get(name) ?? 0;
+    const leastUses = Math.min(...names.map(getUseCount));
+    const leastUsed = names.filter((name) => getUseCount(name) === leastUses);
+    const name = leastUsed[this.getRandomIndex(leastUsed.length)];
+    useCounts.set(name, leastUses + 1);
+
+    const directions = layouts.filter((layout) => layout.name === name);
+    const layout = directions[this.getRandomIndex(directions.length)];
+    return { ...layout, x: spot.x - 1, y: spot.y - 1 };
+  }
+
+  /**
+   * Moves the entrances of a room to its place on the map, and leaves out those
+   * that are too close to the edge of the map for a hallway.
+   * @param {Array<{cells: Array<{x: number, y: number}>, dx: number, dy: number, isDoor: boolean}>} entrances
+   *   Entrances from getPremadeLayouts().
+   * @param {{x: number, y: number}} spot - Place of the floor.
+   * @returns {Array<{cells: Array<{x: number, y: number}>, landing: Array<{x: number, y: number}>, blocks: number[], isDoor: boolean, isUsed: boolean}>}
+   *   Each entrance with the hallway tiles in front of it, which are its landing,
+   *   and the 2x2 blocks where a route can end. See RouteFinder for the blocks.
+   */
+  getReachableEntrances(entrances, spot) {
+    return entrances
+      .map(({ cells, dx, dy, isDoor }) => {
+        const placedCells = cells.map(({ x, y }) => ({
+          x: spot.x - 1 + x,
+          y: spot.y - 1 + y,
+        }));
+        const landing = [1, 2].flatMap((distance) =>
+          placedCells.map(({ x, y }) => ({
+            x: x + distance * dx,
+            y: y + distance * dy,
+          })),
+        );
+        // The first and the last block along the landing. They are the same block
+        // for an entrance of two tiles, and both cover it for an entrance of one.
+        const left = Math.min(...landing.map(({ x }) => x));
+        const top = Math.min(...landing.map(({ y }) => y));
+        const blocks = [0, cells.length - 2].map((offset) =>
+          this.getCellIndex(
+            left + (dx === 0 ? offset : 0),
+            top + (dy === 0 ? offset : 0),
+          ),
+        );
+        return { cells: placedCells, landing, blocks, isDoor, isUsed: false };
+      })
+      .filter(({ landing }) =>
+        landing.every(({ x, y }) => this.canCarveHallwayCell(x, y)),
+      );
+  }
+
+  /**
+   * Connects the entrances of pre-made rooms. Every hallway leads from the rooms
+   * and hallways that are already connected to the closest room that is not.
+   * Then some of the unused entrances get a hallway too, which adds loops.
+   * @param {number[][]} nextGrid - Target grid being carved.
+   * @param {Uint8Array} reserved - 1 for every tile that no hallway can use.
+   * @param {Array<Object>} entrances - Entrances of all rooms. The ones that a
+   *   hallway leads to are marked as used.
+   */
+  carvePremadeHallways(nextGrid, reserved, entrances) {
+    const blockCosts = Uint8Array.from(reserved, (_, block) =>
+      this.getBlockCost(block, nextGrid, reserved),
+    );
+    const entrancesByBlock = new Map();
+    entrances.forEach((entrance) => {
+      entrance.blocks.forEach((block) => {
+        const others = entrancesByBlock.get(block) ?? [];
+        entrancesByBlock.set(block, [...others, entrance]);
+      });
+    });
+    const findEntrance = (block, isWanted) =>
+      entrancesByBlock.get(block)?.find(isWanted);
+
+    // Carves a route and opens the entrances at its ends.
+    const addHallway = (route, usedEntrances) => {
+      const cells = new Map();
+      const addCell = (cell) => {
+        cells.set(this.getCellIndex(cell.x, cell.y), cell);
+      };
+      usedEntrances.forEach((entrance) => {
+        entrance.isUsed = true;
+        [...entrance.cells, ...entrance.landing].forEach(addCell);
+      });
+      route.forEach((block) => this.getBlockCells(block).forEach(addCell));
+      const path = [...cells.values()];
+      path.forEach(({ x, y }) => {
+        nextGrid[y][x] = TILE.HALLWAY;
+      });
+      path.forEach(({ x, y }) => {
+        [
+          this.getCellIndex(x, y),
+          this.getCellIndex(x - 1, y),
+          this.getCellIndex(x, y - 1),
+          this.getCellIndex(x - 1, y - 1),
+        ].forEach((block) => {
+          blockCosts[block] = this.getBlockCost(block, nextGrid, reserved);
+        });
+      });
+      this.paths.push(path);
+    };
+
+    const roomCount = new Set(entrances.map(({ room }) => room)).size;
+    const connected = new Set();
+    const finder = new RouteFinder(blockCosts, this.gridWidth);
+    const connectRoom = (room) => {
+      connected.add(room);
+      entrances
+        .filter((entrance) => entrance.room === room)
+        .forEach(({ blocks }) => finder.addStarts(blocks));
+    };
+    const isConnected = ({ room }) => connected.has(room);
+    const isNew = ({ room }) => !connected.has(room);
+
+    this.paths = [];
+    connectRoom(this.getRandomIndex(roomCount));
+    while (connected.size < roomCount) {
+      const route = finder.find((block) => findEntrance(block, isNew));
+      const start = route[0];
+      const end = findEntrance(route[route.length - 1], isNew);
+      const startsAtHallway = blockCosts[start] === ROUTE_COST.HALLWAY;
+      addHallway(
+        route,
+        startsAtHallway ? [end] : [findEntrance(start, isConnected), end],
+      );
+      finder.addStarts(route);
+      connectRoom(end.room);
+    }
+
+    entrances.forEach((entrance) => {
+      if (entrance.isUsed || this.prng() >= LOOP_CHANCE) {
+        return;
+      }
+      const isOther = ({ room, isUsed }) => room !== entrance.room && !isUsed;
+      finder.clear();
+      finder.addStarts(entrance.blocks);
+      const route = finder.find(
+        (block) => findEntrance(block, isOther),
+        MAX_LOOP_COST,
+      );
+      if (route !== null) {
+        const end = findEntrance(route[route.length - 1], isOther);
+        addHallway(route, [entrance, end]);
+      }
+    });
+  }
+
+  /**
+   * Computes the cost for a route to use a 2x2 block of tiles.
+   * @param {number} block - The block, see getBlockCells().
+   * @param {number[][]} grid - Grid snapshot to use for the costs.
+   * @param {Uint8Array} reserved - 1 for every tile that no hallway can use.
+   * @returns {number} One of ROUTE_COST, or 0 when no hallway can go there.
+   */
+  getBlockCost(block, grid, reserved) {
+    const cells = this.getBlockCells(block);
+    if (
+      cells.some(
+        ({ x, y }) =>
+          !this.canCarveHallwayCell(x, y) ||
+          reserved[this.getCellIndex(x, y)] === 1,
+      )
+    ) {
+      return 0;
+    }
+    const tiles = cells.map(({ x, y }) => grid[y][x]);
+    if (tiles.includes(TILE.WALL)) {
+      return ROUTE_COST.ROCK;
+    }
+    return tiles.every((tile) => tile === TILE.HALLWAY)
+      ? ROUTE_COST.HALLWAY
+      : ROUTE_COST.CAVE;
+  }
+
+  /**
+   * Lists the tiles of a 2x2 block.
+   * @param {number} block - Index of the top left tile, from getCellIndex().
+   * @returns {Array<{x: number, y: number}>} The tiles. Some are outside the grid
+   *   for a block at its edge.
+   */
+  getBlockCells(block) {
+    const x = block % this.gridWidth;
+    const y = (block - x) / this.gridWidth;
+    return getRoomGrid(x, y, 2, 2);
+  }
+
+  /**
+   * Adds the doors that rooms have at their entrances. A door that is close to
+   * another one is left out, because a short hallway with a door at both ends
+   * looks like an airlock.
+   * @param {number[][]} nextGrid - Target grid being edited.
+   * @param {Array<Object>} entrances - Entrances of all rooms.
+   */
+  createEntranceDoors(nextGrid, entrances) {
+    const doors = [];
+    entrances.forEach(({ cells, isDoor, isUsed }) => {
+      const isFarFrom = (door) =>
+        cells.every(
+          ({ x, y }) =>
+            Math.abs(door.x - x) + Math.abs(door.y - y) >= MIN_DOOR_DISTANCE,
+        );
+      if (isDoor && isUsed && doors.every(isFarFrom)) {
+        doors.push(...cells);
+        cells.forEach((cell) => {
+          nextGrid[cell.y][cell.x] = TILE.DOOR;
+        });
+      }
+    });
+  }
+
+  /**
+   * Numbers the tiles of the grid row by row.
+   * @param {number} x - The x coordinate.
+   * @param {number} y - The y coordinate.
+   * @returns {number} A number that is different for every tile.
+   */
+  getCellIndex(x, y) {
+    return y * this.gridWidth + x;
   }
 
   /**
@@ -669,6 +924,7 @@ class Dungeon {
 
     this.grid = nextGrid;
     this.rooms = nextRooms;
+    this.roomNames = nextRooms.map(() => null);
     this.roomCenters = [];
   }
 
@@ -794,7 +1050,7 @@ class Dungeon {
       const x = index % width;
       const y = (index - x) / width;
 
-      if (grid[y][x] === TILE.WALL) {
+      if (grid[y][x] === TILE.WALL || grid[y][x] === TILE.COLUMN) {
         continue;
       }
       connected[index] = 1;
@@ -828,11 +1084,11 @@ class Dungeon {
     const anchor = this.getConnectivityAnchor();
     if (anchor === null) {
       this.rooms = [];
+      this.roomNames = [];
       this.roomIndexes = this.getRoomIndexes();
       this.roomCenters = [];
       this.connectedRooms = [];
       this.paths = [];
-      this.doors = [];
       return;
     }
 
@@ -853,21 +1109,23 @@ class Dungeon {
     this.grid = nextGrid;
 
     const validRooms = [];
-    this.rooms.forEach((room) => {
+    const validNames = [];
+    this.rooms.forEach((room, index) => {
       if (room.length > 0) {
         const cell = room[0];
         if (connectedCells[cell.y * width + cell.x] === 1) {
           validRooms.push(room);
+          validNames.push(this.roomNames[index]);
         }
       }
     });
 
     this.rooms = validRooms;
+    this.roomNames = validNames;
     this.roomIndexes = this.getRoomIndexes();
     this.roomCenters = this.getRoomCenters();
     this.connectedRooms = this.getConnectedRoomIndexes();
     this.paths = [];
-    this.doors = [];
   }
 
   /**
@@ -1280,7 +1538,8 @@ class Dungeon {
 
   /**
    * Finds the tile of each room that is closest to the middle of the room.
-   * @returns {Array<{x: number, y: number}>} Coordinates, always inside the room.
+   * @returns {Array<{x: number, y: number}>} Coordinates, always inside the room
+   *   and never at a door.
    */
   getRoomCenters() {
     return this.rooms.map((room) => {
@@ -1291,7 +1550,10 @@ class Dungeon {
         const dx = cell.x - middle.x;
         const dy = cell.y - middle.y;
         const distance = dx * dx + dy * dy;
-        if (distance < closestDistance) {
+        if (
+          distance < closestDistance &&
+          this.grid[cell.y][cell.x] !== TILE.DOOR
+        ) {
           closestDistance = distance;
           closest = cell;
         }
@@ -1653,9 +1915,14 @@ function* runSteps(dungeon) {
     changed = changed && dungeon.smoothStep();
     yield dungeon;
   }
-  dungeon.createRooms();
-  dungeon.fillRooms();
-  dungeon.createHallways();
+  if (dungeon.options.premadeRooms) {
+    dungeon.createPremadeRooms();
+  }
+  if (dungeon.rooms.length === 0) {
+    dungeon.createRooms();
+    dungeon.fillRooms();
+    dungeon.createHallways();
+  }
   yield dungeon;
   changed = true;
   for (let i = 0; i < passes; i += 1) {
@@ -1675,7 +1942,7 @@ function* runSteps(dungeon) {
  * @param {number} minRoomWidth - The minimum required width for a valid room.
  * @param {number} minRoomLength - The minimum required length for a valid room.
  * @param {string} seed - The string seed for the random number generator.
- * @param {{doors?: boolean}} [options] - Optional features, all off by default.
+ * @param {{premadeRooms?: boolean}} [options] - Optional features, all off by default.
  * @returns {Generator<Dungeon, Dungeon>} Generator that runs one step per next() call.
  * @throws {TypeError|RangeError} When a numeric argument is missing or out of
  *   range, or an option is invalid.
@@ -1710,7 +1977,7 @@ export function createDungeonSteps(
  * @param {number} minRoomWidth - The minimum required width for a valid room.
  * @param {number} minRoomLength - The minimum required length for a valid room.
  * @param {string} seed - The string seed for the random number generator.
- * @param {{doors?: boolean}} [options] - Optional features, all off by default.
+ * @param {{premadeRooms?: boolean}} [options] - Optional features, all off by default.
  * @returns {Dungeon} The final state of the dungeon.
  * @throws {TypeError|RangeError} When a numeric argument is missing or out of
  *   range, or an option is invalid.
