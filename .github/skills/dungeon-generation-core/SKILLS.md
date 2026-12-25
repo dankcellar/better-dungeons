@@ -18,6 +18,9 @@
 
 - Pre-made rooms are off by default. Without the option, the maps of a seed must stay the same.
 - createPremadeRooms() replaces createRooms(), fillRooms() and createHallways(). When no pre-made room fits, the normal steps run instead.
+- utils/premade-map.js builds the map: it places the main rooms, plans how they are joined, chooses their drawings, and adds side rooms and hallways.
+- utils/map-plan.js plans the main path, the areas with their themes and the loops. utils/room-chooser.js rates how well a room suits a place.
+- utils/room-kinds.js tells what each room is for. Every room should have exactly one kind.
 - The drawings are in the rooms folder, one file per theme. README.md lists the rules for a drawing.
 - The drawings show architecture only: walls that enclose something or are attached, columns, piers and doorways. Furniture and other objects are left out.
 - The floor sides are Fibonacci numbers. Every size in PREMADE_ROOM_SIZES needs at least one drawing.

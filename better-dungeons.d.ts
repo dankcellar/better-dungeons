@@ -11,7 +11,10 @@ export interface Point {
 }
 
 export interface DungeonOptions {
-  /** Fills the cave with named, pre-made rooms that have doors, columns and inner walls. */
+  /**
+   * Fills the cave with named, pre-made rooms that have doors, columns and inner
+   * walls, and that lead from a first room to a final one.
+   */
   premadeRooms?: boolean;
 }
 
@@ -30,14 +33,21 @@ export interface Dungeon {
   rooms: Point[][];
   /** Name of each room, or null when it is not a pre-made room. */
   roomNames: (string | null)[];
+  /** Theme of each room, such as "crypt", or null when it is not a pre-made room. */
+  roomThemes: (string | null)[];
   /** Same shape as grid: the index into rooms, or -1 outside rooms. */
   roomIndexes: number[][];
   /** The tile closest to the middle of each room, always inside the room and never a door. */
   roomCenters: Point[];
   /** Indexes of the rooms that can be reached from each other. */
   connectedRooms: number[];
-  /** Tiles of each hallway, including the ones that cross a room. */
+  /**
+   * Tiles of each hallway, including the ones that cross a room. With pre-made rooms,
+   * the entrance of every side room has an entry as well.
+   */
   paths: Point[][];
+  /** Indexes of the rooms on the way from the first to the final room. */
+  mainPath: number[];
 }
 
 /**

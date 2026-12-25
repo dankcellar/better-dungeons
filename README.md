@@ -1,6 +1,6 @@
 # better-dungeons
 
-Better dungeons is a fast seedable procedural dungeon generator that currently creates an open floor plan type of dungeon. To do this it first generates a cellular automata cave and begins to simulate life. Once finished, rectangular rooms are created within the cave to fit available space, then dedicated hallway carving runs to connect every room, and finally the leftover cave becomes wall. With the `premadeRooms` option, the cave is filled with [named, pre-made rooms](#pre-made-rooms) instead.
+Better dungeons is a fast seedable procedural dungeon generator that currently creates an open floor plan type of dungeon. To do this it first generates a cellular automata cave and begins to simulate life. Once finished, rectangular rooms are created within the cave to fit available space, then dedicated hallway carving runs to connect every room, and finally the leftover cave becomes wall. With the `premadeRooms` option, the cave is filled with [named, pre-made rooms](#pre-made-rooms) instead, which lead from a first room to a final one.
 
 Tile values in `dungeon.grid`, which is read as `grid[y][x]`:
 
@@ -17,6 +17,7 @@ Rooms and hallways follow these rules:
 - Every room is one connected area that fits at least the minimum room size. A hallway that crosses a room keeps the room's tiles as `2`, and its full route is still listed in `dungeon.paths`.
 - Hallways never walk through walls or cut corners. If two rooms have no open route between them, a tunnel is dug to join their caves. If the only open route is one tile wide somewhere, that spot is widened. Hallways between [pre-made rooms](#pre-made-rooms) take the cheapest way, which can also be a tunnel.
 - Room and hallway tiles never touch only at a corner. The few hallway tiles added to close such a gap are not part of any path.
+- `dungeon.mainPath` holds the indexes of the rooms on the main way through the dungeon, from the first room to the final one. Each room leads to the next one without crossing another room. In a dungeon without pre-made rooms, the way joins two rooms that are far apart.
 - `dungeon.roomCenters` holds the tile closest to the middle of each room. It is always inside that room and never a door.
 - If the cave has space for a room of the minimum size, the dungeon has at least one room. If not, `dungeon.rooms` is empty and the whole grid is wall.
 
@@ -80,18 +81,28 @@ Every step yields the same dungeon object. To keep a history, store `step.value.
 
 ```js
 const dungeon = createDungeon(100, 100, 0.3, 5, 5, "my seed", { premadeRooms: true });
-dungeon.roomNames[0]; // "Sluice Works"
+dungeon.mainPath.map((room) => dungeon.roomNames[room]); // for example ["Drawbridge Pit", ..., "Behind Three Veils"]
 ```
 
 The cave is filled with rooms from a set of 377 drawings in 8 themes: castle, garrison, crypt, temple, arcane, depths, wilds and rogues. Each one is the floor plan of a real place, such as a throne room, a cell block, a cloister or a mine. It brings its own walls, columns, doors and entrances, and hallways lead from entrance to entrance.
 
-- `dungeon.roomNames` has the name of every room, in the same order as `dungeon.rooms`. A name only repeats when all others of its size are already on the map. Rooms that are not pre-made have the name `null`.
-- Rooms are turned in steps of 90 degrees and mirrored at random. A room is a single entry in `dungeon.rooms`, even if it has walls and doors inside.
-- Doors are tiles with the value `4`. They belong to their room in `dungeon.rooms` and `dungeon.roomIndexes`. An entrance without a door is a hallway tile.
+The rooms are chosen to form one place that you can walk through:
+
+- **Main path:** you arrive at the edge of the map, for example at a gatehouse, a pier or the mouth of a cave. From there the main path leads to the final room far away, such as a throne room or a dragon's lair. Its hallways are 3 tiles wide where there is space, so it stands out from the side hallways. No hallway leads on from the final room, but side rooms such as a treasure vault can lie behind it. On a small map, or with a high wall density, there may be no space for a gate or a final room. Then another room takes its place.
+- **Areas:** most rooms next to each other share a theme, and `dungeon.roomThemes` has the theme of every room. The theme changes in steps that make sense, for example from the wilds to a crypt to a temple. When a theme has no unused room that suits the place, a room of another theme is used instead. This happens more often with a high wall density, because small rooms run out first.
+- **Neighbors:** rooms that belong together are often next to each other, such as a guard post at the cells or a store room at the kitchen.
+- **Side rooms:** small rooms are attached directly to the side of a hallway, or to another room with a doorway in the shared wall.
+- **Loops:** some rooms get an extra hallway, so there can be more than one way around the map.
+
+More about the rooms:
+
+- `dungeon.roomNames` has the name of every room, in the same order as `dungeon.rooms`. A name only repeats when all other rooms of its size that suit the place are already on the map. Rooms that are not pre-made have the name and theme `null`.
+- Rooms are turned in steps of 90 degrees and mirrored, so that their entrances face the next room. A room is a single entry in `dungeon.rooms`, even if it has walls and doors inside.
+- Doors are tiles with the value `4`. They belong to their room in `dungeon.rooms` and `dungeon.roomIndexes`. An entrance without a door is a hallway tile. A door between two rooms belongs to only one of them, see `dungeon.roomIndexes`.
 - Columns are tiles with the value `5`. You cannot walk on them, so they are not in `dungeon.rooms`, and `dungeon.roomIndexes` is `-1` there.
-- An entrance that no hallway leads to is a wall. A door at an entrance is left out when another one is close, so a short hallway never has a door at both ends.
-- Some rooms get an extra hallway, so there can be more than one way around the map.
+- An entrance that nothing leads to is a wall. A door between a room and a hallway is left out when another room has a door at an entrance close by, so a short hallway does not have a door at both ends.
 - An entrance, a door or a gap between two walls inside a room can be a single tile wide. Everywhere else, hallways are at least 2 tiles wide.
+- `dungeon.paths` also has an entry for the entrance of every side room.
 
 The sides of a room are 5, 8, 13 or 21 tiles without its outer wall. These are Fibonacci numbers, so 21 by 13 is a golden rectangle, and it is also the largest size. A map has only a few large rooms and many small ones. The lower the wall density, the more large rooms fit. With 0.3 or less, a map of 100 by 100 tiles usually has one of the largest. The minimum room size still applies, for example `8, 8` leaves out all rooms with a side of 5. If no pre-made room fits into the cave, the map gets normal rooms.
 
@@ -120,6 +131,7 @@ The rooms are drawn as text in the [rooms](rooms) folder, one file per theme:
 - All floor has to be connected, and two open tiles must not touch only at a corner.
 - A column needs floor on all four sides. A wall has to be attached to the outer wall or enclose a room of its own. Use columns or piers of at least 2x2 tiles for everything that stands free.
 - Leave out furniture and other objects, and check that the plan still makes sense when it is turned and mirrored.
+- Add the name to a kind in [utils/room-kinds.js](utils/room-kinds.js), such as `guard` or `kitchen`. The kind tells the generator where the room makes sense. A room for the start of a map is a `gate`, and one for its end is `final`.
 - Any new drawing changes the maps of existing seeds that use pre-made rooms.
 
 ## TODO
