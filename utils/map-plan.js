@@ -191,7 +191,8 @@ const chooseThemes = (areaParents, finalArea, countMissing, random) => {
 /**
  * Chooses more pairs of rooms for a hallway, so there is more than one way around the
  * map. The rooms are close to each other and about as far along the main path, so no
- * hallway skips a large part of it. None of them leads to the final room.
+ * hallway skips a large part of it. None of them leads to the final room. The pairs are
+ * also added to the joined rooms.
  * @param {Array<Object>} floors - Floors of the rooms.
  * @param {Array<Array<number>>} joined - Result of joinRooms().
  * @param {number[]} progress - For every room the step of the main path where the way
@@ -222,12 +223,21 @@ const chooseLoops = (floors, joined, progress, final, random) => {
         getGap(floors[from], floors[other]) + getGap(floors[other], floors[to]) <=
           getGap(floors[from], floors[to]),
     );
-  return floors.flatMap((_, from) =>
-    near[from]
-      .filter((to) => isPossible(from, to) && !isRoomBetween(from, to))
-      .filter(() => random() < LOOP_CHANCE)
-      .map((to) => ({ from, to })),
-  );
+  const loops = [];
+  floors.forEach((_, from) => {
+    near[from].forEach((to) => {
+      if (
+        isPossible(from, to) &&
+        !isRoomBetween(from, to) &&
+        random() < LOOP_CHANCE
+      ) {
+        loops.push({ from, to });
+        joined[from].push(to);
+        joined[to].push(from);
+      }
+    });
+  });
+  return loops;
 };
 
 /**
@@ -276,10 +286,6 @@ const planMap = (floors, map, hasRoom, random) => {
     choice.map(countMissing).reduce((a, b) => a + b),
   );
   const loops = chooseLoops(floors, joined, progress, final, random);
-  loops.forEach(({ from, to }) => {
-    joined[from].push(to);
-    joined[to].push(from);
-  });
 
   return {
     // Indexes of the rooms from the first to the final one.

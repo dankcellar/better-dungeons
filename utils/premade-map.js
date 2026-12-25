@@ -986,13 +986,6 @@ class PremadeMap {
           .filter(({ x, y }) => this.grid[y][x] === TILE.DOOR),
       ),
     );
-    const addDoor = ({ room, entrance: { cells } }) => {
-      room.doors.push(...cells);
-      cells.forEach(({ x, y }) => {
-        doors.push({ x, y, room });
-        this.grid[y][x] = TILE.DOOR;
-      });
-    };
     const isFar = ({ room, entrance: { cells } }) =>
       cells.every(({ x, y }) =>
         doors.every(
@@ -1002,15 +995,20 @@ class PremadeMap {
         ),
       );
 
-    const planned = used.filter(({ entrance }) => entrance.isDoor);
-    planned.filter(({ entrance }) => entrance.isShared).forEach(addDoor);
-    planned
-      .filter(({ entrance }) => !entrance.isShared)
-      .forEach((place) => {
-        if (isFar(place)) {
-          addDoor(place);
+    used.forEach((place) => {
+      const { cells, isDoor, isShared } = place.entrance;
+      if (!isDoor || (!isShared && !isFar(place))) {
+        return;
+      }
+      place.room.doors.push(...cells);
+      cells.forEach(({ x, y }) => {
+        this.grid[y][x] = TILE.DOOR;
+        // No hallway leads to a doorway between two rooms.
+        if (!isShared) {
+          doors.push({ x, y, room: place.room });
         }
       });
+    });
   }
 
   /**

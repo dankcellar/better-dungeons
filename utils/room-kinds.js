@@ -56,6 +56,7 @@ export default {
     // castle
     "Throne Room",
     "Audience Hall",
+    "Crown Vault",
     // garrison
     "Arena of Red Sand",
     "Warden's Eye",
@@ -65,6 +66,8 @@ export default {
     "Giant's Grave",
     "Last Threshold",
     "Knights' Vault",
+    "Canopic Room",
+    "Urn Rotunda",
     // temple
     "Cathedral of First Light",
     "Heart of the Ziggurat",
@@ -77,6 +80,7 @@ export default {
     "Summoning Chamber",
     "Archmage's Suite",
     "Golem Cradle",
+    "Sealed Archive",
     // depths
     "Hall of the Clans",
     "Runesmith's Forge",
@@ -414,7 +418,6 @@ export default {
     "Twin Sarcophagi",
     "Quartered Tomb",
     "Family Crypt",
-    "Urn Rotunda",
     "Charnel House",
     "Lovers' Tomb",
     "Restless Coffins",
@@ -479,10 +482,8 @@ export default {
   // Treasure and secrets.
   vault: [
     // castle
-    "Crown Vault",
     "Curio Cabinet",
     // crypt
-    "Canopic Room",
     "Hidden Phylactery",
     // temple
     "Ring Labyrinth",
@@ -490,7 +491,6 @@ export default {
     "Relic Vault",
     // arcane
     "Clockwork Vaults",
-    "Sealed Archive",
     "Sigil Vault",
     // rogues
     "Lost Loot Maze",

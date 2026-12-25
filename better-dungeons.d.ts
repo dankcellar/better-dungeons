@@ -41,7 +41,10 @@ export interface Dungeon {
   roomCenters: Point[];
   /** Indexes of the rooms that can be reached from each other. */
   connectedRooms: number[];
-  /** Tiles of each hallway, including the ones that cross a room. */
+  /**
+   * Tiles of each hallway, including the ones that cross a room. With pre-made rooms,
+   * the entrance of every side room has an entry as well.
+   */
   paths: Point[][];
   /** Indexes of the rooms on the way from the first to the final room. */
   mainPath: number[];

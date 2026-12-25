@@ -47,17 +47,19 @@ const END_KINDS = ["cells", "living", "store", "vault"];
 // Kinds that only suit the first and the last room of a map.
 const SPECIAL_KINDS = ["gate", "final"];
 
-// How much each reason counts. A name only repeats when all other rooms of its size
-// are on the map. A room of another theme is only used when no room of the right theme
-// is left, or when all of them would be a gate, a final room or a dead end in the
+// How much each reason counts. A name only repeats when all other rooms of its size that
+// suit the place are on the map. The first room is a gate and the last one a final room,
+// even when it has another theme. Everywhere else, a room of another theme is only used
+// when the right theme has no room left, or only gates, final rooms and dead ends in the
 // middle of the way.
 const POINTS = {
   REPEATED_NAME: -1000,
   SPECIAL_PLACE: 350,
-  SPECIAL_KIND_ELSEWHERE: -320,
+  SPECIAL_KIND_ELSEWHERE: -500,
   THEME: 300,
   MATCHING_THEME: 50,
-  DEAD_END_ON_WAY: -320,
+  THEME_OF_NEIGHBOR: 40,
+  DEAD_END_ON_WAY: -500,
   MISSING_ENTRANCE: -20,
   PAIR: 9,
   WAY_KIND_ON_WAY: 8,
@@ -97,7 +99,8 @@ export const isSideRoom = ({ kind }) =>
  * @param {string | null} place.role - "gate" for the first room of the map, "final"
  *   for the last one, "way" for the main path in between, or null.
  * @param {number} place.wayCount - Number of hallways that lead to the room.
- * @param {Array<{kind: string | null}>} place.neighbors - The rooms they come from.
+ * @param {Array<{theme: string, kind: string | null}>} place.neighbors - The rooms they
+ *   come from.
  * @param {Array<{kind: string | null}>} place.areaRooms - All rooms of the area so
  *   far.
  * @param {number} useCount - How often the room is on the map.
@@ -112,12 +115,14 @@ export const rateRoom = (room, place, useCount, random) => {
   // Every hallway should have its own side of the room.
   const sides = new Set(room.layouts[0].entrances.map(({ dx, dy }) => 2 * dx + dy));
   const missing = Math.max(0, place.wayCount - sides.size);
+  const sameTheme = place.neighbors.filter((other) => other.theme === room.theme);
   const pairs = place.neighbors.filter((other) => isPair(kind, other.kind));
   const sameKind = place.areaRooms.filter((other) => other.kind === kind);
   const reasons = [
     [POINTS.REPEATED_NAME, useCount],
     [POINTS.THEME, room.theme === place.theme],
     [POINTS.MATCHING_THEME, getMatchingThemes(place.theme).includes(room.theme)],
+    [POINTS.THEME_OF_NEIGHBOR, sameTheme.length],
     [POINTS.SPECIAL_PLACE, isSpecial && kind === place.role],
     [POINTS.SPECIAL_KIND_ELSEWHERE, isSpecial && kind !== place.role],
     [POINTS.DEAD_END_ON_WAY, isOnWay && sides.size < 2],
