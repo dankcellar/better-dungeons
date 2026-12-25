@@ -291,6 +291,13 @@ export default {
     "No Clear Shot",
     "Four Lock Guardroom",
     "Crossbow Casemate",
+    "Six Small Cannons",
+    "Windlass Crew",
+    "Three Men Abreast",
+    "Swords at the Door",
+    "Ballista and Two Archers",
+    "Boiling Oil Loft",
+    "Stairs to Both Towers",
     // crypt
     "Tomb Guardian Post",
     "Night Vigil Cells",
@@ -303,9 +310,12 @@ export default {
     "Golem Sentry Post",
     "Quarantine Lock",
     "Mimic Under Watch",
+    "Catch That Homunculus",
     // depths
     "Rockfall Refuge",
     "Gas Watcher's Post",
+    "Bad Air in the Old Mine",
+    "Light It and Run",
     // wilds
     "Soldier Ants' Post",
     // rogues
@@ -315,6 +325,7 @@ export default {
     "Bouncers' Post",
     "Lookout Slit",
     "Muggers' Corners",
+    "Two Dogs One Door",
   ],
   // Corridors, stairs, galleries and other rooms that lead somewhere else.
   link: [
@@ -351,6 +362,8 @@ export default {
     "Four Seasons Salons",
     "Suitors' Gallery",
     "Twin Antechambers",
+    "Sedan Chair Lobby",
+    "Sunrise and Sunset Rooms",
     // garrison
     "Siege Tunnel",
     "Rampart Walk",
@@ -410,6 +423,7 @@ export default {
     "Processional Bend",
     "Wayfarers' Shrine",
     "Crescent Walk",
+    "Broad Way Narrow Way",
     // arcane
     "Nine Door Riddle",
     "Planar Crossroads",
@@ -432,6 +446,8 @@ export default {
     "Crossing of Four Schools",
     "Fork of Two Answers",
     "Bent Light Passage",
+    "Spinning Rune Floor",
+    "Shortcut Through Fire",
     // depths
     "Spiral Ramp",
     "Sewer Junction",
@@ -467,6 +483,12 @@ export default {
     "Paired Raises",
     "Air Door Crossing",
     "Haul Road Junction",
+    "Passing Loop",
+    "Carts Right Boots Left",
+    "Blast Door at the Bend",
+    "Last Pillar Standing",
+    "Tallyman's Niche",
+    "Fresh Air Drift",
     // wilds
     "Winding Cave",
     "Fissure Caves",
@@ -497,6 +519,10 @@ export default {
     "Badger Crossroads",
     "Buried Root Walk",
     "Fallen Sequoia",
+    "Antler Drop",
+    "Fat Bear's Squeeze",
+    "Hare Escapes the Stoat",
+    "Caribou Trails",
     // rogues
     "Escape Tunnel",
     "Pickpocket Alley",
@@ -541,6 +567,10 @@ export default {
     "Quadrille Rooms",
     "Chess Parlors",
     "Minuet Room",
+    "King's Morning Levee",
+    "Proclamation Balcony",
+    "Royal Billiard Room",
+    "Rank Decides the Door",
     // garrison
     "Dueling Floor",
     "Longshot Range",
@@ -549,6 +579,7 @@ export default {
     "Armistice Chamber",
     "Hall of Standards",
     "Recruits' Obstacle Run",
+    "Two Door Defense Drill",
     // crypt
     "Hall of Ancestors",
     "Lamentation Hall",
@@ -568,6 +599,7 @@ export default {
     "Church of Dusk and Dawn",
     "Hall of Common Prayer",
     "Dome of Lesser Saints",
+    "Jubilee Door",
     // arcane
     "Lecture Theater",
     "Crystal Lattice",
@@ -579,6 +611,9 @@ export default {
     "Conjurers' Green Room",
     "Chamber of Six Planes",
     "Wand Duelists' Oval",
+    "Don't Break the Circle",
+    "Spells Fly Straight",
+    "Carpet Landing Pad",
     // depths
     "Dwarven Market Street",
     "Slag Tip",
@@ -595,6 +630,7 @@ export default {
     "Druids' Moot",
     "Old Growth Grove",
     "Toadstool Forest",
+    "Thistle Hollow",
     // rogues
     "Midnight Market",
     "Theater of Masks",
@@ -613,6 +649,14 @@ export default {
     "Gangland Parley Room",
     "Rival Bookies' Floor",
     "Backstreet Playhouse",
+    "High Stakes in the Back",
+    "Shake Off Your Tail",
+    "Doorman Knows Your Face",
+    "Fortune Teller's Helper",
+    "Cockroach Derby",
+    "Behind the Haberdashery",
+    "Working the Crowd",
+    "Which Booth Is He In",
   ],
   // Rooms to eat in.
   dining: [
@@ -621,6 +665,7 @@ export default {
     "Breakfast Room",
     "Royal Supper Room",
     "Two Hearth Supper Hall",
+    "Carver and Cupbearer",
     // garrison
     "Mess Hall",
     "Officers' Table",
@@ -631,6 +676,7 @@ export default {
     "Refectory Range",
     "Lay Brothers' Range",
     "Silent Supper Hall",
+    "Fasters and Feasters",
     // arcane
     "Sages' Dining Hall",
     "Crescent Refectory",
@@ -656,6 +702,7 @@ export default {
     "Castle Bakery",
     "Sculleries",
     "Confectioners' Kitchen",
+    "Soup Before It Cools",
     // garrison
     "Camp Kitchen",
     // temple
@@ -682,6 +729,7 @@ export default {
     "Candle Closet",
     "Coach House",
     "Gown Galleries",
+    "Unwanted Royal Gifts",
     // garrison
     "Siege Armory",
     "Powder Casemates",
@@ -720,6 +768,8 @@ export default {
     "Fuse Magazine",
     "Lamp Oil Cellars",
     "Coal Hopper",
+    "Rope and Wedge Stores",
+    "Miners' Mushroom Beds",
     // wilds
     "Rooted Cellar",
     "Seed Hoard",
@@ -740,6 +790,9 @@ export default {
     "Quick-Change Closet",
     "Shrinking Stash",
     "Crawl-Through Cask",
+    "Buy It Back Next Door",
+    "Crates In Crates Out",
+    "Two Honest Neighbors",
   ],
   // Bedrooms, barracks and other rooms where people live.
   living: [
@@ -764,6 +817,13 @@ export default {
     "Royal Triplets' Rooms",
     "Rival Duchesses",
     "Visiting Dukes' Rooms",
+    "King's Side Queen's Side",
+    "Great Tiled Stove",
+    "Royal Birth Chamber",
+    "Peace Envoys' Rooms",
+    "Grandmothers' Inglenooks",
+    "Night Nurses' Box Beds",
+    "Chaplain in the Wall",
     // garrison
     "Barracks of the Ninth",
     "Field Hospital",
@@ -776,6 +836,9 @@ export default {
     "Drummers' Bunkrooms",
     "Ensigns' Twin Rooms",
     "Winter Billet",
+    "Boots On at the Bell",
+    "First and Second Watch",
+    "Camp Fever Quarantine",
     // crypt
     "Gravediggers' Lodge",
     "Embalmer's Bedchamber",
@@ -803,6 +866,7 @@ export default {
     "Cat and Raven's Den",
     "Half Moon Bunks",
     "Where Two Dreams Meet",
+    "Invisible Butler's Nook",
     // depths
     "Miners' Camp",
     "Miners' Bunkhouse",
@@ -810,6 +874,8 @@ export default {
     "Dwarven Terrace Homes",
     "Mucker's Bunk Hole",
     "Long Shift Dormitory",
+    "Dry Boots by Morning",
+    "Day Shift Night Shift",
     // wilds
     "Trapper's Shelter",
     "Hunter's Hideout",
@@ -829,6 +895,7 @@ export default {
     "Double Life Lodgings",
     "Thin Wall Lodgings",
     "Swapped Alibi Rooms",
+    "Three Exits Each",
   ],
   // Baths, wells, springs and cisterns.
   water: [
@@ -874,6 +941,11 @@ export default {
     "Arch Dam",
     "Three Filter Beds",
     "Miners' Plunge Pool",
+    "Gold Panners' Bend",
+    "Four Clans' Water Share",
+    "Let the Mud Settle",
+    "Up Bucket Down Bucket",
+    "Wet Drift Dry Drift",
     // wilds
     "Hot Spring Cave",
     "Bitter Spring",
@@ -885,6 +957,7 @@ export default {
     "Frog Choir Pond",
     "Steaming Terraces",
     "Trout Weirs",
+    "Two Streams One Pool",
     // rogues
     "Gossips' Bathhouse",
     "Getaway Boat Slip",
@@ -902,6 +975,7 @@ export default {
     "Warhorse Stables",
     "Courier's Mounts",
     "Spare Horse Stalls",
+    "Regimental Goat",
     // arcane
     "Menagerie",
     "Homunculus Nursery",
@@ -936,6 +1010,9 @@ export default {
     "Hangover Cells",
     "Mutineers' Cells",
     "Deserters' Cells",
+    "Cell Between Two Guards",
+    "Prisoner and Beast",
+    "Past the Jailer's Stool",
     // crypt
     "Not Quite Dead",
     // temple
@@ -1005,6 +1082,19 @@ export default {
     "Chapel of Quiet Bells",
     "Hall of Private Prayers",
     "Locked Altar Chapel",
+    "Wishing Pillar",
+    "Saint's Finger Bone",
+    "Two Gods One Door",
+    "In Guilty Out Forgiven",
+    "Bride and Groom Doors",
+    "Keep Moving Pilgrims",
+    "Kiss the Relic",
+    "Harvest Thanks Chapel",
+    "Never Face the God",
+    "Rival High Priests",
+    "Prayer Wheel Walk",
+    "Rain Falls on the Altar",
+    "Saint for Every Pillar",
     // arcane
     "Levitating Stone",
     // depths
@@ -1017,6 +1107,8 @@ export default {
     "Lone Moonstone",
     "Briar Abbey",
     "Menhir Avenue",
+    "Cave Painters' Wall",
+    "Where Wisps Dance",
     // rogues
     "Two-Faced Saint's Shrine",
   ],
@@ -1061,6 +1153,24 @@ export default {
     "Tomb within a Tomb",
     "Sinners on the Left",
     "Good Neighbors' Graves",
+    "Two Stone Watchers",
+    "Grave Under the Crossing",
+    "Both Duelists Lost",
+    "Secret Lover's Farewell",
+    "Child Between Parents",
+    "Captain and His Rowers",
+    "As Far Apart as Possible",
+    "First People's Grave",
+    "Buried Standing Up",
+    "Four Nameless Nuns",
+    "Married Even in Death",
+    "Family Beyond This Door",
+    "Loyal to the Grave",
+    "Nobody Near the Hangman",
+    "First and Second Wife",
+    "Lady and Two Suitors",
+    "Rich Side Poor Side",
+    "Filing Past the Coffin",
     // temple
     "Tomb of the First Abbot",
     // depths
@@ -1079,9 +1189,12 @@ export default {
     "Privy Seal Office",
     "Spymaster's Study",
     "Royal Charter Rooms",
+    "Court Physician's Rooms",
     // garrison
     "Cadet School",
     "Need-to-Know Office",
+    "General and Two Aides",
+    "Cipher Room",
     // crypt
     "Register of the Dead",
     // temple
@@ -1111,6 +1224,10 @@ export default {
     "Head Librarian's Watch",
     "Hermit Scholar's Study",
     "Diamond Archive",
+    "Spell for Two Voices",
+    "Cabinet of Four Humors",
+    "Past and Future Rooms",
+    "Quarreling Spellbooks",
     // depths
     "Assay Office",
     "Surveyors' Drawing Room",
@@ -1128,6 +1245,7 @@ export default {
     // castle
     "Embroidery Room",
     "Court Painter's Studio",
+    "Dressmaker's Pedestal",
     // garrison
     "Farrier's Smithy",
     "Armorers' Row",
@@ -1159,6 +1277,7 @@ export default {
     "Fate Spinners' Room",
     "Leaning Laboratories",
     "Alchemist's Furnace",
+    "Stand Behind This Wall",
     // depths
     "Casting Floor",
     "Crushing Mill",
@@ -1183,6 +1302,10 @@ export default {
     "Grinders' Mill Race",
     "Splash Wall Smelter",
     "Gold Flume",
+    "Soot Behind the Boiler",
+    "Carts Under the Chutes",
+    "Salt Cutters at Work",
+    "Stoker's Coal Hole",
     // wilds
     "Flint Knappers' Ledge",
     // rogues
@@ -1193,6 +1316,8 @@ export default {
     "Coin Clippers' Mint",
     "Counterfeiters' Bench",
     "Lockpickers' Final Exam",
+    "Thieves' Tattoo Parlor",
+    "Stolen In Honest Out",
   ],
   // Treasure and secrets.
   vault: [
@@ -1226,6 +1351,7 @@ export default {
     "Phylactery Vault",
     "Vault of Chained Books",
     "Thrice Folded Vault",
+    "Never Open Both Doors",
     // depths
     "Ingot Strongroom",
     "Detonator Safe",
@@ -1252,6 +1378,7 @@ export default {
     "Necromancer's Harvest",
     // arcane
     "Wisp in a Bell Jar",
+    "Phoenix Behind Two Locks",
     // wilds
     "Glowcap Caverns",
     "Giant Anthill",
@@ -1278,6 +1405,13 @@ export default {
     "Raven Rookery",
     "Whelping Den",
     "Golden Eagle's Aerie",
+    "Between Two Roots",
+    "Polecat's Two Exits",
+    "Porcupine Neighbors",
+    "Around the Dead Elm",
+    "Hidden Fawn",
+    "Elk Rubbing Stone",
+    "Troll Caught by Sunrise",
     // rogues
     "Four Cellar Conspiracy",
     "Scatter Point",
