@@ -84,7 +84,7 @@ const dungeon = createDungeon(100, 100, 0.3, 5, 5, "my seed", { premadeRooms: tr
 dungeon.mainPath.map((room) => dungeon.roomNames[room]); // for example ["Drawbridge Pit", ..., "Behind Three Veils"]
 ```
 
-The cave is filled with rooms from a set of 377 drawings in 8 themes: castle, garrison, crypt, temple, arcane, depths, wilds and rogues. Each one is the floor plan of a real place, such as a throne room, a cell block, a cloister or a mine. It brings its own walls, columns, doors and entrances, and hallways lead from entrance to entrance.
+The cave is filled with rooms from a set of 1,228 drawings in 8 themes: castle, garrison, crypt, temple, arcane, depths, wilds and rogues. Each one is the floor plan of a real place, such as a throne room, a cell block, a cloister or a mine. It brings its own walls, columns, doors and entrances, and hallways lead from entrance to entrance.
 
 The rooms are chosen to form one place that you can walk through:
 
