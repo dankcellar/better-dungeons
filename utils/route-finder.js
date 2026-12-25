@@ -2,55 +2,89 @@
 const TURN_COST = 5;
 
 /**
- * Finds the cheapest route for a hallway that is two tiles wide. A route is a list
- * of 2x2 blocks that move one tile at a time. A block is named by the index of its
- * top left tile, which is y * width + x.
- *
- * Costs that were computed for one route are kept for the next one. That makes it
- * fast to grow a network, where every route adds more places to start from.
+ * Finds the cheapest route for a hallway. A route is a list of square blocks of
+ * tiles that move one tile at a time. A block is named by the index of its top left
+ * tile, which is y * width + x.
  */
 export default class RouteFinder {
   /**
-   * @param {ArrayLike<number>} blockCosts - Whole number cost of every block. A
-   *   route never uses a block with cost 0. The costs may go down between routes,
-   *   but not up. A later route can then cost slightly more than the cheapest one,
-   *   because the costs that were already added up are kept.
    * @param {number} width - Width of the grid.
+   * @param {number} length - Length of the grid.
    */
-  constructor(blockCosts, width) {
-    this.blockCosts = blockCosts;
+  constructor(width, length) {
     this.steps = [1, width, -1, -width];
     // A state is a block together with the direction the route came from.
-    this.totals = new Float64Array(blockCosts.length * 4).fill(Infinity);
-    this.previous = new Int32Array(blockCosts.length * 4);
+    this.totals = new Float64Array(width * length * 4).fill(Infinity);
+    this.previous = new Int32Array(width * length * 4);
+    this.costs = new Int16Array(width * length).fill(-1);
     // queue[total] holds the states to continue from.
     this.queue = [];
     this.touched = [];
+    this.touchedBlocks = [];
   }
 
   /**
-   * Forgets all starts and costs.
+   * Finds the cheapest route from any start to a target.
+   * @param {number[]} starts - Blocks that the route can start from.
+   * @param {function(number): boolean} isTarget - Tells if a block is a target.
+   * @param {function(number): number} getBlockCost - Returns the whole number cost
+   *   of a block, or 0 when no route can use it.
+   * @param {number} [maxTotal] - Highest cost of a route.
+   * @returns {number[] | null} Blocks from start to target, or null.
    */
-  clear() {
-    this.touched.forEach((state) => {
-      this.totals[state] = Infinity;
-    });
-    this.touched = [];
-    this.queue = [];
-  }
-
-  /**
-   * Adds blocks that a route can start from.
-   * @param {number[]} blocks - The blocks.
-   */
-  addStarts(blocks) {
-    blocks.forEach((block) => {
-      if (this.blockCosts[block] > 0) {
+  find(starts, isTarget, getBlockCost, maxTotal = Infinity) {
+    this.clear();
+    const getCost = (block) => {
+      if (this.costs[block] === -1) {
+        this.costs[block] = getBlockCost(block);
+        this.touchedBlocks.push(block);
+      }
+      return this.costs[block];
+    };
+    starts.forEach((block) => {
+      if (getCost(block) > 0) {
         this.steps.forEach((_, direction) => {
           this.addState(block * 4 + direction, 0, -1);
         });
       }
     });
+    for (let total = 0; total < this.queue.length && total <= maxTotal; total += 1) {
+      const states = this.queue[total] ?? [];
+      while (states.length > 0) {
+        const state = states.pop();
+        // A state that was reached in a cheaper way is also queued there.
+        if (this.totals[state] === total) {
+          const block = Math.floor(state / 4);
+          if (isTarget(block)) {
+            return this.getRoute(state);
+          }
+          this.steps.forEach((step, direction) => {
+            const next = block + step;
+            const cost = getCost(next);
+            if (cost > 0) {
+              const turnCost = direction === state % 4 ? 0 : TURN_COST;
+              this.addState(next * 4 + direction, total + cost + turnCost, state);
+            }
+          });
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Forgets the last search.
+   */
+  clear() {
+    this.touched.forEach((state) => {
+      this.totals[state] = Infinity;
+    });
+    this.touchedBlocks.forEach((block) => {
+      this.costs[block] = -1;
+    });
+    this.touched = [];
+    this.touchedBlocks = [];
+    this.queue = [];
   }
 
   /**
@@ -70,37 +104,6 @@ export default class RouteFinder {
     this.previous[state] = previous;
     this.queue[total] ??= [];
     this.queue[total].push(state);
-  }
-
-  /**
-   * Finds the cheapest route from any start to a target.
-   * @param {function(number): boolean} isTarget - Tells if a block is a target.
-   * @param {number} [maxTotal] - Highest cost of a route.
-   * @returns {number[] | null} Blocks from start to target, or null.
-   */
-  find(isTarget, maxTotal = Infinity) {
-    for (let total = 0; total < this.queue.length && total <= maxTotal; total += 1) {
-      const states = this.queue[total] ?? [];
-      while (states.length > 0) {
-        const state = states.pop();
-        // A state that was reached in a cheaper way is also queued there.
-        if (this.totals[state] === total) {
-          const block = Math.floor(state / 4);
-          if (isTarget(block)) {
-            return this.getRoute(state);
-          }
-          this.steps.forEach((step, direction) => {
-            const next = block + step;
-            const cost = this.blockCosts[next];
-            if (cost > 0) {
-              const turnCost = direction === state % 4 ? 0 : TURN_COST;
-              this.addState(next * 4 + direction, total + cost + turnCost, state);
-            }
-          });
-        }
-      }
-    }
-    return null;
   }
 
   /**

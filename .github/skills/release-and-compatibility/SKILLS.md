@@ -13,10 +13,12 @@
   - grid
   - rooms
   - roomNames
+  - roomThemes
   - roomIndexes
   - roomCenters
   - connectedRooms
   - paths
+  - mainPath
 
 ## Packaging Constraints
 

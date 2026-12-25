@@ -270,7 +270,14 @@
         color: var(--muted);
       }
 
-      #room-list {
+      .themes {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem 0.9rem;
+        margin-top: 0.5rem;
+      }
+
+      #room-list p {
         margin: 0.7rem 0 0;
         font-size: 0.84rem;
         line-height: 1.5;
@@ -361,6 +368,11 @@
               Use pre-made rooms
             </label>
 
+            <label class="check">
+              <input type="checkbox" id="main-path-input" checked />
+              Show the main path from A to B
+            </label>
+
             <button type="submit" id="btn-generate" class="generate">
               Generate Dungeon
             </button>
@@ -413,7 +425,8 @@
           <div id="canvas-shell">
             <canvas id="canvas" role="img" aria-label="Dungeon map"></canvas>
           </div>
-          <p id="room-list"></p>
+          <div id="theme-legend" class="themes" aria-label="Themes on this map"></div>
+          <div id="room-list"></div>
         </section>
       </section>
     </main>
@@ -434,7 +447,20 @@
         "#b4460f",
         ROOM_COLOR,
       ];
+      const DOOR = 4;
       const COLUMN = 5;
+      // Color of pre-made rooms per theme.
+      const THEME_COLORS = {
+        castle: "#cdb8ea",
+        garrison: "#f0a99b",
+        crypt: "#b9c3cc",
+        temple: "#f5dd90",
+        arcane: "#8ec9f7",
+        depths: "#dfa765",
+        wilds: "#c3dd6b",
+        rogues: "#eba6d0",
+      };
+      const PATH_COLOR = "#7a1f1f";
 
       const ROOM_NAME_HINT = "Point at a room to see its name.";
 
@@ -453,13 +479,28 @@
       const minWidthInput = document.getElementById("min-width-input");
       const seedInput = document.getElementById("seed-input");
       const premadeRoomsInput = document.getElementById("premade-rooms-input");
+      const mainPathInput = document.getElementById("main-path-input");
       const roomNameText = document.getElementById("room-name");
-      const roomListText = document.getElementById("room-list");
+      const roomList = document.getElementById("room-list");
+      const themeLegend = document.getElementById("theme-legend");
       const progressBar = document.getElementById("generation-progress");
 
       let isGenerating = false;
       // The finished dungeon on the canvas, or null while one is generated.
       let shownDungeon = null;
+
+      /**
+       * Finds the room on a tile.
+       * @param {Object} dungeon - The dungeon state.
+       * @param {number} x - The x coordinate.
+       * @param {number} y - The y coordinate.
+       * @returns {number} The index of the room, or -1.
+       */
+      const getRoomAt = ({ grid, roomIndexes }, x, y) => {
+        // A column belongs to no room, but there is always floor next to it.
+        const isColumn = grid[y]?.[x] === COLUMN;
+        return roomIndexes[y]?.[isColumn ? x - 1 : x] ?? -1;
+      };
 
       /**
        * Returns the user-facing stage label for an upcoming generator step.
@@ -508,7 +549,11 @@
           row.forEach((tile, x) => {
             const left = x * tileSize;
             const top = y * tileSize;
-            context.fillStyle = TILE_COLORS[tile];
+            const theme = dungeon.roomThemes[getRoomAt(dungeon, x, y)];
+            context.fillStyle =
+              tile === DOOR
+                ? TILE_COLORS[tile]
+                : (THEME_COLORS[theme] ?? TILE_COLORS[tile]);
             context.fillRect(left, top, tileSize, tileSize);
             if (tile === COLUMN) {
               const radius = tileSize / 2;
@@ -522,33 +567,161 @@
       };
 
       /**
-       * Shows the names of all pre-made rooms on the map.
-       * @param {Object | null} dungeon - The finished dungeon, or null for none.
+       * Finds the way from the middle of one room to the middle of another one.
+       * @param {Object} dungeon - The finished dungeon.
+       * @param {number} from - Index of the first room.
+       * @param {number} to - Index of the second room.
+       * @returns {Array<{x: number, y: number}>} The tiles from the second room back
+       *   to the first.
        */
-      const showRoomNames = (dungeon) => {
-        const names = (dungeon?.roomNames ?? []).filter((name) => name !== null);
-        shownDungeon = names.length > 0 ? dungeon : null;
-        roomNameText.textContent = names.length > 0 ? ROOM_NAME_HINT : "";
-        roomListText.textContent =
-          names.length > 0 ? `On this map: ${names.join(", ")}.` : "";
+      const findWay = (dungeon, from, to) => {
+        const start = dungeon.roomCenters[from];
+        const end = dungeon.roomCenters[to];
+        const previous = new Map([[start.y * width + start.x, null]]);
+        const tiles = [start];
+        // The list grows while it is read, until it holds the end.
+        for (let i = 0; i < tiles.length; i += 1) {
+          const { x, y } = tiles[i];
+          if (x === end.x && y === end.y) {
+            const way = [];
+            for (let tile = tiles[i]; tile; tile = previous.get(tile.y * width + tile.x)) {
+              way.push(tile);
+            }
+            return way;
+          }
+          [
+            { x: x + 1, y },
+            { x: x - 1, y },
+            { x, y: y + 1 },
+            { x, y: y - 1 },
+          ].forEach((next) => {
+            const key = next.y * width + next.x;
+            const room = dungeon.roomIndexes[next.y][next.x];
+            const isOnWay = room === -1 || room === from || room === to;
+            const isOpen = [2, 3, DOOR].includes(dungeon.grid[next.y][next.x]);
+            if (isOpen && isOnWay && !previous.has(key)) {
+              previous.set(key, tiles[i]);
+              tiles.push(next);
+            }
+          });
+        }
+        return [];
       };
 
       /**
-       * Shows the name of the room under the pointer.
+       * Draws the main path as a line from the first to the last room.
+       * @param {Object} dungeon - The finished dungeon.
+       */
+      const drawMainPath = (dungeon) => {
+        const { mainPath, roomCenters } = dungeon;
+        if (mainPath.length === 0) {
+          return;
+        }
+        const toPixel = (tile) => (tile + 0.5) * tileSize;
+        context.strokeStyle = PATH_COLOR;
+        context.lineWidth = tileSize / 4;
+        context.lineJoin = "round";
+        context.setLineDash([tileSize * 0.75, tileSize / 2]);
+        context.beginPath();
+        mainPath.slice(1).forEach((room, step) => {
+          findWay(dungeon, room, mainPath[step]).forEach(({ x, y }, i) => {
+            const draw = i === 0 ? "moveTo" : "lineTo";
+            context[draw](toPixel(x), toPixel(y));
+          });
+        });
+        context.stroke();
+        context.setLineDash([]);
+
+        const drawMark = (room, text) => {
+          const { x, y } = roomCenters[room];
+          context.beginPath();
+          context.arc(toPixel(x), toPixel(y), tileSize * 1.25, 0, 2 * Math.PI);
+          context.fillStyle = PATH_COLOR;
+          context.fill();
+          context.fillStyle = "#ffffff";
+          context.font = `bold ${tileSize * 1.5}px sans-serif`;
+          context.textAlign = "center";
+          context.textBaseline = "middle";
+          context.fillText(text, toPixel(x), toPixel(y));
+        };
+        drawMark(mainPath[0], "A");
+        if (mainPath.length > 1) {
+          drawMark(mainPath[mainPath.length - 1], "B");
+        }
+      };
+
+      /**
+       * Draws the finished dungeon, with the main path if it is wanted.
+       * @param {Object} dungeon - The finished dungeon.
+       */
+      const drawFinishedDungeon = (dungeon) => {
+        drawDungeon(dungeon);
+        if (mainPathInput.checked) {
+          drawMainPath(dungeon);
+        }
+      };
+
+      /**
+       * Shows the names and themes of all pre-made rooms on the map.
+       * @param {Object | null} dungeon - The finished dungeon, or null for none.
+       */
+      const showRoomNames = (dungeon) => {
+        shownDungeon = dungeon;
+        themeLegend.textContent = "";
+        roomList.textContent = "";
+        const hasNames = (dungeon?.roomNames ?? []).some((name) => name !== null);
+        roomNameText.textContent = hasNames ? ROOM_NAME_HINT : "";
+        if (!hasNames) {
+          return;
+        }
+
+        const { mainPath, roomNames, roomThemes } = dungeon;
+        const addText = (text) => {
+          const paragraph = document.createElement("p");
+          paragraph.textContent = text;
+          roomList.append(paragraph);
+        };
+        addText(`Main path: ${mainPath.map((room) => roomNames[room]).join(" → ")}.`);
+        [...new Set(roomThemes)].forEach((theme) => {
+          const swatch = document.createElement("div");
+          const box = document.createElement("span");
+          swatch.className = "swatch";
+          box.className = "swatch-box";
+          box.style.background = THEME_COLORS[theme];
+          swatch.append(box, getThemeLabel(theme));
+          themeLegend.append(swatch);
+          const names = roomNames.filter(
+            (_, room) => roomThemes[room] === theme && !mainPath.includes(room),
+          );
+          if (names.length > 0) {
+            addText(`${getThemeLabel(theme)}: ${names.join(", ")}.`);
+          }
+        });
+      };
+
+      /**
+       * Returns the user-facing name of a theme.
+       * @param {string} theme - The theme.
+       * @returns {string} The name with a capital letter.
+       */
+      const getThemeLabel = (theme) => theme[0].toUpperCase() + theme.slice(1);
+
+      /**
+       * Shows the name and theme of the room under the pointer.
        * @param {PointerEvent} event - An event on the canvas.
        */
       const showRoomNameAt = ({ clientX, clientY }) => {
-        if (shownDungeon === null) {
+        if (roomNameText.textContent === "") {
           return;
         }
         const map = canvas.getBoundingClientRect();
         const x = Math.floor(((clientX - map.left) / map.width) * width);
         const y = Math.floor(((clientY - map.top) / map.height) * height);
-        // A column belongs to no room, but there is always floor next to it.
-        const isColumn = shownDungeon.grid[y]?.[x] === COLUMN;
-        const room = shownDungeon.roomIndexes[y]?.[isColumn ? x - 1 : x];
+        const room = getRoomAt(shownDungeon, x, y);
         roomNameText.textContent =
-          shownDungeon.roomNames[room] ?? ROOM_NAME_HINT;
+          room === -1
+            ? ROOM_NAME_HINT
+            : `${shownDungeon.roomNames[room]} (${getThemeLabel(shownDungeon.roomThemes[room])})`;
       };
 
       /**
@@ -610,7 +783,7 @@
         };
 
         const finishGeneration = (dungeon) => {
-          drawDungeon(dungeon);
+          drawFinishedDungeon(dungeon);
           showRoomNames(dungeon);
           progressBar.max = totalSteps;
           progressBar.value = totalSteps;
@@ -675,6 +848,11 @@
         });
       };
 
+      mainPathInput.addEventListener("change", () => {
+        if (shownDungeon !== null) {
+          drawFinishedDungeon(shownDungeon);
+        }
+      });
       canvas.addEventListener("pointermove", showRoomNameAt);
       canvas.addEventListener("pointerdown", showRoomNameAt);
 

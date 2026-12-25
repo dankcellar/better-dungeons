@@ -6,8 +6,9 @@ import arcane from "../rooms/arcane.js";
 import depths from "../rooms/depths.js";
 import wilds from "../rooms/wilds.js";
 import rogues from "../rooms/rogues.js";
+import ROOM_KINDS from "./room-kinds.js";
 
-const THEMES = [
+const THEMES = {
   castle,
   garrison,
   crypt,
@@ -16,7 +17,13 @@ const THEMES = [
   depths,
   wilds,
   rogues,
-];
+};
+
+const kindsByName = new Map(
+  Object.entries(ROOM_KINDS).flatMap(([kind, names]) =>
+    names.map((name) => [name, kind]),
+  ),
+);
 
 /**
  * Splits a drawing into its rows.
@@ -79,28 +86,34 @@ const getEntrances = (rows) => {
   });
 };
 
-// The layouts of every size, by the width and length of their floor. A layout is
-// a drawing in one direction.
-const layoutsBySize = new Map();
+// The rooms of every size, by the width and length of their floor. A room has a
+// layout for each direction that its drawing can have in this size.
+const roomsBySize = new Map();
 
-THEMES.flatMap((theme) => Object.entries(theme)).forEach(([name, drawing]) => {
-  getDirections(parseDrawing(drawing)).forEach((rows) => {
-    // The floor is what lies inside the outer wall.
-    const size = `${rows[0].length - 2}x${rows.length - 2}`;
-    const layouts = layoutsBySize.get(size) ?? [];
-    const layout = { name, rows, entrances: getEntrances(rows) };
-    layoutsBySize.set(size, [...layouts, layout]);
+Object.entries(THEMES).forEach(([theme, drawings]) => {
+  Object.entries(drawings).forEach(([name, drawing]) => {
+    const kind = kindsByName.get(name) ?? null;
+    getDirections(parseDrawing(drawing)).forEach((rows) => {
+      // The floor is what lies inside the outer wall.
+      const size = `${rows[0].length - 2}x${rows.length - 2}`;
+      const rooms = roomsBySize.get(size) ?? new Map();
+      const room = rooms.get(name) ?? { name, theme, kind, layouts: [] };
+      room.layouts.push({ rows, entrances: getEntrances(rows) });
+      rooms.set(name, room);
+      roomsBySize.set(size, rooms);
+    });
   });
 });
 
 /**
- * Lists the layouts of all pre-made rooms that have one size.
+ * Lists all pre-made rooms that have one size.
  * @param {number} width - Width of the floor.
  * @param {number} length - Length of the floor.
- * @returns {Array<{name: string, rows: string[], entrances: Array<Object>}>}
- *   The layouts. A room is in the list once for each of its directions.
+ * @returns {Array<{name: string, theme: string, kind: string | null, layouts: Array<{rows: string[], entrances: Array<Object>}>}>}
+ *   The rooms with a layout for each of their directions.
  */
-const getPremadeLayouts = (width, length) =>
-  layoutsBySize.get(`${width}x${length}`) ?? [];
+const getPremadeRooms = (width, length) => [
+  ...(roomsBySize.get(`${width}x${length}`)?.values() ?? []),
+];
 
-export default getPremadeLayouts;
+export default getPremadeRooms;
