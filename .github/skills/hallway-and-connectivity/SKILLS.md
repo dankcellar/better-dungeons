@@ -2,7 +2,7 @@
 
 ## Use This Skill When
 
-- Editing createHallways(), findPathBetweenPoints(), carveWideHallway(), or connectivity helpers.
+- Editing createHallways(), findPathBetweenPoints(), carveWideHallway(), createDoors(), or connectivity helpers.
 - Changing how rooms are connected or which rooms are considered reachable.
 
 ## Connectivity Contract
@@ -26,6 +26,13 @@
 - No two room or hallway tiles may touch only at a corner (see openCornerGaps()).
 - For diagonal motion, stamp orthogonal companion cells to avoid thin diagonal cuts.
 - Deduplicate carved cells using coordinate-key sets.
+
+## Door Rules
+
+- Doors are off by default and use no random numbers, so they never change the rooms of a seed.
+- A door stands on the edge between two tiles. With doors, every other edge between a room and a tile outside it counts as a wall.
+- Every hallway route must cross room borders only at doors or along a border that has one, so all rooms stay reachable.
+- A straight border between the same two areas has one door at most.
 
 ## Typical Pitfalls
 

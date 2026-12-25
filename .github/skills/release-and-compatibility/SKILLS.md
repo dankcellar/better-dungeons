@@ -16,6 +16,7 @@
   - roomCenters
   - connectedRooms
   - paths
+  - doors
 
 ## Packaging Constraints
 

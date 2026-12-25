@@ -85,6 +85,22 @@ const toProbability = (name, value) => {
   return probability;
 };
 
+/**
+ * Validates the optional features and fills in their defaults.
+ * @param {{doors?: boolean}} options - Value passed by the caller.
+ * @returns {{doors: boolean}} Every option with its value.
+ */
+const toOptions = (options) => {
+  if (typeof options !== "object" || options === null) {
+    throw new TypeError(`options must be an object, got ${String(options)}`);
+  }
+  const { doors = false } = options;
+  if (typeof doors !== "boolean") {
+    throw new TypeError(`options.doors must be true or false, got ${String(doors)}`);
+  }
+  return { doors };
+};
+
 class Dungeon {
   /**
    * Initializes a new Dungeon instance and its internal state.
@@ -94,7 +110,9 @@ class Dungeon {
    * @param {number} minRoomWidth - The minimum required width for a valid room.
    * @param {number} minRoomLength - The minimum required length for a valid room.
    * @param {string} seed - The string seed for the random number generator.
-   * @throws {TypeError|RangeError} When a numeric argument is missing or out of range.
+   * @param {{doors?: boolean}} options - Optional features, all off by default.
+   * @throws {TypeError|RangeError} When a numeric argument is missing or out of
+   *   range, or an option is invalid.
    */
   constructor(
     gridWidth,
@@ -103,6 +121,7 @@ class Dungeon {
     minRoomWidth,
     minRoomLength,
     seed,
+    options,
   ) {
     this.seed = seed;
     // Not enumerable, because structuredClone() and postMessage() reject objects
@@ -115,11 +134,13 @@ class Dungeon {
     this.percentWalls = toProbability("percentWalls", percentWalls);
     this.minRoomWidth = toRoomSize("minRoomWidth", minRoomWidth);
     this.minRoomLength = toRoomSize("minRoomLength", minRoomLength);
+    this.options = toOptions(options);
 
     this.rooms = [];
     this.roomCenters = [];
     this.connectedRooms = [];
     this.paths = [];
+    this.doors = [];
     this.grid = new Array(this.gridLength)
       .fill(TILE.WALKABLE)
       .map(() => new Array(this.gridWidth).fill(TILE.WALKABLE));
@@ -185,6 +206,7 @@ class Dungeon {
     // Rooms are paired by the middle of their outline, which can lie in a cutout.
     const roomCenters = this.rooms.map((room) => this.getRoomCenter(room));
     this.roomCenters = this.getRoomCenters();
+    this.doors = [];
 
     if (roomCenters.length === 0) {
       this.connectedRooms = [];
@@ -207,6 +229,7 @@ class Dungeon {
     // hallways prefer to share them. Room tiles are restored afterwards.
     const nextGrid = cloneGrid(this.grid);
     const nextPaths = [];
+    const routes = [];
 
     // The pathfinders are reused for every pair. Their per-cell costs are
     // computed once here and then patched around each carved hallway, which
@@ -234,6 +257,7 @@ class Dungeon {
       const widenedPath = this.carveWideHallway(nextGrid, path);
       if (widenedPath.length > 0) {
         nextPaths.push(widenedPath);
+        routes.push(path);
         this.updateHallwayCosts(nextGrid, costs, clearance, widenedPath);
       }
     }
@@ -242,7 +266,183 @@ class Dungeon {
     this.grid = nextGrid;
     this.fillRooms();
     this.paths = nextPaths;
+    if (this.options.doors) {
+      this.createDoors(routes);
+      this.closeUnusedHallways();
+    }
     this.connectedRooms = this.getConnectedRoomIndexes();
+  }
+
+  /**
+   * Places a door wherever a hallway route enters or leaves a room. With doors,
+   * the rest of every room border counts as a wall. A border gets one door at
+   * most, which keeps every route whole because both sides of a border can be
+   * walked along its full length.
+   * @param {Array<Array<{x: number, y: number}>>} routes - Path of each hallway
+   *   before it was widened, from room to room.
+   */
+  createDoors(routes) {
+    const doors = [];
+    // Edges of every border that already has a door.
+    const finishedEdges = new Set();
+    const needsDoor = (from, to) =>
+      this.roomIndexes[from.y][from.x] !== this.roomIndexes[to.y][to.x] &&
+      !finishedEdges.has(this.getEdgeKey(from, to));
+    const addDoor = (from, to) => {
+      if (needsDoor(from, to)) {
+        const border = this.getRoomBorder(from, to);
+        border.edges.forEach((edge) => {
+          finishedEdges.add(this.getEdgeKey(edge.from, edge.to));
+        });
+        doors.push(this.getDoor(border));
+      }
+    };
+
+    routes.forEach((route) => {
+      for (let i = 1; i < route.length; i += 1) {
+        const from = route[i - 1];
+        const to = route[i];
+        // A diagonal step goes around one of its two corners, which are both
+        // open. Take the one that needs fewer new doors. For a straight step
+        // the corners are the two tiles of the step itself.
+        const corners = [
+          { x: to.x, y: from.y },
+          { x: from.x, y: to.y },
+        ];
+        const [first, second] = corners.map(
+          (corner) => needsDoor(from, corner) + needsDoor(corner, to),
+        );
+        const corner = second < first ? corners[1] : corners[0];
+        addDoor(from, corner);
+        addDoor(corner, to);
+      }
+    });
+
+    this.doors = doors;
+  }
+
+  /**
+   * Identifies the edge between two tiles that are next to each other.
+   * @param {{x: number, y: number}} a - A tile.
+   * @param {{x: number, y: number}} b - The tile on the other side of the edge.
+   * @returns {number} The same key for both orders of the tiles.
+   */
+  getEdgeKey(a, b) {
+    const x = Math.max(a.x, b.x);
+    const y = Math.max(a.y, b.y);
+    return (y * this.gridWidth + x) * 2 + (a.x === b.x ? 0 : 1);
+  }
+
+  /**
+   * Finds the straight border between a room and what lies next to it.
+   * @param {{x: number, y: number}} from - Open tile on one side of the border.
+   * @param {{x: number, y: number}} to - Open tile on the other side.
+   * @returns {{edges: Array<{from: {x: number, y: number}, to: {x: number, y: number}}>, index: number}}
+   *   Every edge of the border in order, and the index of the given edge.
+   */
+  getRoomBorder(from, to) {
+    const isHorizontal = from.x === to.x;
+    const move = (tile, offset) =>
+      isHorizontal
+        ? { x: tile.x + offset, y: tile.y }
+        : { x: tile.x, y: tile.y + offset };
+    const isSameArea = (tile, other) =>
+      this.grid[tile.y][tile.x] === this.grid[other.y][other.x] &&
+      this.roomIndexes[tile.y][tile.x] === this.roomIndexes[other.y][other.x];
+    const getEdge = (offset) => ({
+      from: move(from, offset),
+      to: move(to, offset),
+    });
+    const isOnBorder = (edge) =>
+      isSameArea(edge.from, from) && isSameArea(edge.to, to);
+
+    // The outermost tiles of the grid are walls, so both loops stop inside it.
+    const edges = [getEdge(0)];
+    for (let i = 1; isOnBorder(getEdge(i)); i += 1) {
+      edges.push(getEdge(i));
+    }
+    let index = 0;
+    for (let i = -1; isOnBorder(getEdge(i)); i -= 1) {
+      edges.unshift(getEdge(i));
+      index += 1;
+    }
+    return { edges, index };
+  }
+
+  /**
+   * Creates the door for a border. It is two tiles wide like the hallways, or
+   * one when the border is only one tile long.
+   * @param {{edges: Array<{from: {x: number, y: number}, to: {x: number, y: number}}>, index: number}} border
+   *   Border from getRoomBorder(), with the index of the edge to place the door at.
+   * @returns {{room: number, otherRoom: number, inside: Array<{x: number, y: number}>, outside: Array<{x: number, y: number}>}}
+   *   The rooms on both sides and their tiles at the door.
+   */
+  getDoor({ edges, index }) {
+    // A hallway covers its route and the next tile, so the door does as well.
+    const start = Math.max(0, Math.min(index, edges.length - 2));
+    const doorEdges = edges.slice(start, start + 2);
+    const { from, to } = doorEdges[0];
+    const fromRoom = this.roomIndexes[from.y][from.x];
+    const toRoom = this.roomIndexes[to.y][to.x];
+    const fromTiles = doorEdges.map((edge) => edge.from);
+    const toTiles = doorEdges.map((edge) => edge.to);
+    const opensIntoTo =
+      fromRoom === NO_ROOM || (toRoom !== NO_ROOM && toRoom < fromRoom);
+
+    return opensIntoTo
+      ? {
+          room: toRoom,
+          otherRoom: fromRoom,
+          inside: toTiles,
+          outside: fromTiles,
+        }
+      : {
+          room: fromRoom,
+          otherRoom: toRoom,
+          inside: fromTiles,
+          outside: toTiles,
+        };
+  }
+
+  /**
+   * Turns hallway tiles that no door leads to into walls. They are left where a
+   * hallway was widened along the outside of a room it runs through.
+   */
+  closeUnusedHallways() {
+    const used = new Set();
+    const stack = this.doors
+      .filter((door) => door.otherRoom === NO_ROOM)
+      .map((door) => door.outside[0]);
+
+    while (stack.length > 0) {
+      const { x, y } = stack.pop();
+      const key = y * this.gridWidth + x;
+      if (this.grid[y][x] === TILE.HALLWAY && !used.has(key)) {
+        used.add(key);
+        stack.push(
+          { x: x + 1, y },
+          { x: x - 1, y },
+          { x, y: y + 1 },
+          { x, y: y - 1 },
+        );
+      }
+    }
+
+    const nextGrid = cloneGrid(this.grid);
+    for (let y = 0; y < this.gridLength; y += 1) {
+      for (let x = 0; x < this.gridWidth; x += 1) {
+        if (
+          nextGrid[y][x] === TILE.HALLWAY &&
+          !used.has(y * this.gridWidth + x)
+        ) {
+          nextGrid[y][x] = TILE.WALL;
+        }
+      }
+    }
+    this.grid = nextGrid;
+    this.paths = this.paths.map((path) =>
+      path.filter((cell) => nextGrid[cell.y][cell.x] !== TILE.WALL),
+    );
   }
 
   /**
@@ -632,6 +832,7 @@ class Dungeon {
       this.roomCenters = [];
       this.connectedRooms = [];
       this.paths = [];
+      this.doors = [];
       return;
     }
 
@@ -666,6 +867,7 @@ class Dungeon {
     this.roomCenters = this.getRoomCenters();
     this.connectedRooms = this.getConnectedRoomIndexes();
     this.paths = [];
+    this.doors = [];
   }
 
   /**
@@ -1473,8 +1675,10 @@ function* runSteps(dungeon) {
  * @param {number} minRoomWidth - The minimum required width for a valid room.
  * @param {number} minRoomLength - The minimum required length for a valid room.
  * @param {string} seed - The string seed for the random number generator.
+ * @param {{doors?: boolean}} [options] - Optional features, all off by default.
  * @returns {Generator<Dungeon, Dungeon>} Generator that runs one step per next() call.
- * @throws {TypeError|RangeError} When a numeric argument is missing or out of range.
+ * @throws {TypeError|RangeError} When a numeric argument is missing or out of
+ *   range, or an option is invalid.
  */
 export function createDungeonSteps(
   gridWidth,
@@ -1483,6 +1687,7 @@ export function createDungeonSteps(
   minRoomWidth,
   minRoomLength,
   seed,
+  options = {},
 ) {
   return runSteps(
     new Dungeon(
@@ -1492,6 +1697,7 @@ export function createDungeonSteps(
       minRoomWidth,
       minRoomLength,
       seed,
+      options,
     ),
   );
 }
@@ -1504,8 +1710,10 @@ export function createDungeonSteps(
  * @param {number} minRoomWidth - The minimum required width for a valid room.
  * @param {number} minRoomLength - The minimum required length for a valid room.
  * @param {string} seed - The string seed for the random number generator.
+ * @param {{doors?: boolean}} [options] - Optional features, all off by default.
  * @returns {Dungeon} The final state of the dungeon.
- * @throws {TypeError|RangeError} When a numeric argument is missing or out of range.
+ * @throws {TypeError|RangeError} When a numeric argument is missing or out of
+ *   range, or an option is invalid.
  */
 const createDungeon = (
   gridWidth,
@@ -1514,6 +1722,7 @@ const createDungeon = (
   minRoomWidth,
   minRoomLength,
   seed,
+  options,
 ) => {
   const generator = createDungeonSteps(
     gridWidth,
@@ -1522,6 +1731,7 @@ const createDungeon = (
     minRoomWidth,
     minRoomLength,
     seed,
+    options,
   );
   let result = generator.next();
   while (!result.done) {

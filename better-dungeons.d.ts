@@ -6,6 +6,26 @@ export interface Point {
   y: number;
 }
 
+/**
+ * A door on the edge between a room and what lies next to it. With doors, the
+ * rest of every room border counts as a wall.
+ */
+export interface Door {
+  /** Index of the room the door belongs to. */
+  room: number;
+  /** Index of the room on the other side, or -1 for a hallway. */
+  otherRoom: number;
+  /** The one or two tiles of the room at the door. */
+  inside: Point[];
+  /** The tiles on the other side: outside[i] is right next to inside[i]. */
+  outside: Point[];
+}
+
+export interface DungeonOptions {
+  /** Adds doors where hallways enter rooms. Off by default. */
+  doors?: boolean;
+}
+
 export interface Dungeon {
   seed: unknown;
   gridWidth: number;
@@ -13,6 +33,8 @@ export interface Dungeon {
   percentWalls: number;
   minRoomWidth: number;
   minRoomLength: number;
+  /** Every option with its value. */
+  options: Required<DungeonOptions>;
   /** Tiles, read as grid[y][x]. */
   grid: Tile[][];
   /** Tiles of each room. */
@@ -25,6 +47,8 @@ export interface Dungeon {
   connectedRooms: number[];
   /** Tiles of each hallway, including the ones that cross a room. */
   paths: Point[][];
+  /** Doors between rooms and hallways or other rooms. Empty without the doors option. */
+  doors: Door[];
 }
 
 /**
@@ -35,7 +59,9 @@ export interface Dungeon {
  * @param minRoomWidth - Smallest room width, 0 or more.
  * @param minRoomLength - Smallest room length, 0 or more.
  * @param seed - The same arguments and seed always give the same dungeon.
- * @throws {TypeError|RangeError} When a numeric argument is missing or out of range.
+ * @param options - Optional features, all off by default.
+ * @throws {TypeError|RangeError} When a numeric argument is missing or out of
+ *   range, or an option is invalid.
  */
 export default function createDungeon(
   gridWidth: number,
@@ -44,6 +70,7 @@ export default function createDungeon(
   minRoomWidth: number,
   minRoomLength: number,
   seed?: string | number,
+  options?: DungeonOptions,
 ): Dungeon;
 
 /**
@@ -58,4 +85,5 @@ export function createDungeonSteps(
   minRoomWidth: number,
   minRoomLength: number,
   seed?: string | number,
+  options?: DungeonOptions,
 ): Generator<Dungeon, Dungeon, void>;

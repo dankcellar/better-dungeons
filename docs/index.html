@@ -22,6 +22,7 @@
         --wall: #2f4f4f;
         --room: #b3d8ee;
         --hallway: #8fbc8f;
+        --door: #b4460f;
         --walkable: #e8e8d6;
       }
 
@@ -142,6 +143,23 @@
         accent-color: var(--accent);
       }
 
+      .check {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        font-size: 0.82rem;
+        font-weight: 600;
+        color: var(--muted);
+        cursor: pointer;
+      }
+
+      .check input {
+        width: 1.1rem;
+        height: 1.1rem;
+        margin: 0;
+        accent-color: var(--accent);
+      }
+
       .generate {
         margin-top: 0.45rem;
         border: 0;
@@ -228,7 +246,6 @@
         border-radius: 10px;
         border: 1px solid var(--border);
         background: #f3f0e5;
-        image-rendering: pixelated;
       }
 
       #canvas-shell {
@@ -316,6 +333,11 @@
               />
             </div>
 
+            <label class="check">
+              <input type="checkbox" id="doors-input" />
+              Add doors to rooms
+            </label>
+
             <button type="submit" id="btn-generate" class="generate">
               Generate Dungeon
             </button>
@@ -352,6 +374,10 @@
               <span class="swatch-box" style="background: var(--hallway)"></span
               >Hallway
             </div>
+            <div class="swatch">
+              <span class="swatch-box" style="background: var(--door)"></span
+              >Door
+            </div>
           </div>
         </aside>
 
@@ -375,12 +401,24 @@
         [0x8f, 0xbc, 0x8f],
       ];
 
-      // One canvas pixel per tile. CSS scales the canvas up to the panel width.
+      const WALL = 1;
+      const TILE_SIZE = 16;
+      const styles = getComputedStyle(document.documentElement);
+      const wallColor = styles.getPropertyValue("--wall");
+      const doorColor = styles.getPropertyValue("--door");
+
+      // The tiles are drawn at one pixel each, then scaled up onto the canvas.
+      const tileCanvas = document.createElement("canvas");
+      tileCanvas.width = width;
+      tileCanvas.height = height;
+      const tileContext = tileCanvas.getContext("2d");
+      const image = tileContext.createImageData(width, height);
+
       const canvas = document.getElementById("canvas");
-      canvas.width = width;
-      canvas.height = height;
+      canvas.width = width * TILE_SIZE;
+      canvas.height = height * TILE_SIZE;
       const context = canvas.getContext("2d");
-      const image = context.createImageData(width, height);
+      context.imageSmoothingEnabled = false;
 
       const controls = document.getElementById("controls");
       const statusText = document.getElementById("status");
@@ -391,6 +429,7 @@
       const minLengthInput = document.getElementById("min-length-input");
       const minWidthInput = document.getElementById("min-width-input");
       const seedInput = document.getElementById("seed-input");
+      const doorsInput = document.getElementById("doors-input");
       const progressBar = document.getElementById("generation-progress");
 
       let isGenerating = false;
@@ -434,7 +473,60 @@
       };
 
       /**
-       * Draws the dungeon grid onto the canvas.
+       * Draws a line on the edge between two neighboring tiles.
+       * @param {{x: number, y: number}} a - A tile.
+       * @param {{x: number, y: number}} b - The tile right next to it.
+       * @param {number} thickness - Line width as a part of a tile.
+       */
+      const drawEdge = (a, b, thickness) => {
+        const x = Math.max(a.x, b.x) * TILE_SIZE;
+        const y = Math.max(a.y, b.y) * TILE_SIZE;
+        const size = thickness * TILE_SIZE;
+        if (a.x === b.x) {
+          context.fillRect(x, y - size / 2, TILE_SIZE, size);
+        } else {
+          context.fillRect(x - size / 2, y, size, TILE_SIZE);
+        }
+      };
+
+      /**
+       * Draws a wall on every edge where a room meets another open area.
+       * @param {Object} dungeon - The dungeon state.
+       */
+      const drawRoomWalls = ({ grid, roomIndexes }) => {
+        context.fillStyle = wallColor;
+        const drawWall = (a, b) => {
+          if (
+            roomIndexes[a.y][a.x] !== roomIndexes[b.y][b.x] &&
+            grid[a.y][a.x] !== WALL &&
+            grid[b.y][b.x] !== WALL
+          ) {
+            drawEdge(a, b, 0.25);
+          }
+        };
+        for (let y = 1; y < height; y += 1) {
+          for (let x = 1; x < width; x += 1) {
+            drawWall({ x: x - 1, y }, { x, y });
+            drawWall({ x, y: y - 1 }, { x, y });
+          }
+        }
+      };
+
+      /**
+       * Draws every door over the room walls.
+       * @param {Object} dungeon - The dungeon state.
+       */
+      const drawDoors = ({ doors }) => {
+        context.fillStyle = doorColor;
+        doors.forEach(({ inside, outside }) => {
+          inside.forEach((tile, index) => {
+            drawEdge(tile, outside[index], 0.5);
+          });
+        });
+      };
+
+      /**
+       * Draws the dungeon onto the canvas.
        * @param {Object} dungeon - The dungeon state.
        */
       const drawDungeon = (dungeon) => {
@@ -449,7 +541,12 @@
             offset += 4;
           });
         });
-        context.putImageData(image, 0, 0);
+        tileContext.putImageData(image, 0, 0);
+        context.drawImage(tileCanvas, 0, 0, canvas.width, canvas.height);
+        if (dungeon.doors.length > 0) {
+          drawRoomWalls(dungeon);
+          drawDoors(dungeon);
+        }
       };
 
       /**
@@ -513,11 +610,15 @@
           drawDungeon(dungeon);
           progressBar.max = totalSteps;
           progressBar.value = totalSteps;
-          const roomCount = dungeon.rooms.length;
+          const count = (items, name) =>
+            `${items.length} ${items.length === 1 ? name : `${name}s`}`;
+          const doorText = dungeon.options.doors
+            ? ` and ${count(dungeon.doors, "door")}`
+            : "";
           const summary =
-            roomCount === 0
+            dungeon.rooms.length === 0
               ? "No room of this size fits, so the map is all wall. Try smaller rooms or less wall."
-              : `${roomCount} ${roomCount === 1 ? "room" : "rooms"} generated in ${Math.round(generationTime)} ms.`;
+              : `${count(dungeon.rooms, "room")}${doorText} generated in ${Math.round(generationTime)} ms.`;
           endRun(`${summary} Seed: ${seed}`);
         };
 
@@ -568,6 +669,7 @@
             minWidthInput.valueAsNumber,
             minLengthInput.valueAsNumber,
             seed,
+            { doors: doorsInput.checked },
           );
           queueNextStep();
         });
