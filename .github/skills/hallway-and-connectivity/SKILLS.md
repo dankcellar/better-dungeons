@@ -2,7 +2,7 @@
 
 ## Use This Skill When
 
-- Editing createHallways(), findPathBetweenPoints(), carveWideHallway(), carvePremadeHallways(), utils/route-finder.js, or connectivity helpers.
+- Editing createHallways(), findPathBetweenPoints(), carveWideHallway(), utils/premade-map.js, utils/route-finder.js, utils/corner-gaps.js, or connectivity helpers.
 - Changing how rooms are connected or which rooms are considered reachable.
 
 ## Connectivity Contract
@@ -23,16 +23,17 @@
 
 - Carve paths at minimum width 2 cells where possible.
 - Hallways do not overwrite room tiles in the final grid.
-- No two room or hallway tiles may touch only at a corner (see openCornerGaps()).
+- No two room or hallway tiles may touch only at a corner (see utils/corner-gaps.js).
 - For diagonal motion, stamp orthogonal companion cells to avoid thin diagonal cuts.
 - Deduplicate carved cells using coordinate-key sets.
 
 ## Pre-made Room Hallways
 
-- Hallways between pre-made rooms use RouteFinder instead of the A* pathfinders. A route is a list of 2x2 blocks. It may dig through rock, which only costs more than open cave.
-- They never touch a room or its outer wall, except at an entrance. The spacing between rooms always leaves space for a hallway, so every room can be reached.
-- An entrance stays a wall until a hallway leads to it.
-- Two entrance doors are never close to each other.
+- Hallways between pre-made rooms use RouteFinder instead of the A* pathfinders. A route is a list of square blocks, 3x3 along the main path and 2x2 elsewhere. It may dig through rock, which only costs more than open cave.
+- They never open a room, except at an entrance. The spacing between main rooms always leaves space for a hallway, so every room can be reached. A side room that is added before the hallways leaves space for a hallway that is 2 tiles wide.
+- A hallway of the main path keeps away from other hallways, so it leads from room to room. It only joins them when a room has no free entrance or when there is no other short route. Loops can still offer a way around some rooms.
+- An entrance stays a wall until something leads to it.
+- A door to a hallway is left out when another room has a door at an entrance close by, because that looks like an airlock. Doors deeper inside a room do not count.
 
 ## Typical Pitfalls
 

@@ -28,10 +28,12 @@
 5. Ensure related state stays synchronized:
    - rooms
    - roomNames
+   - roomThemes
    - roomIndexes
    - roomCenters
    - connectedRooms
    - paths
+   - mainPath
 6. Update README.md only when behavior, tile meanings, or usage changes.
 7. If docs/demo behavior changes, update docs/demo-entry.js and docs/bundle.js together.
 
