@@ -18,7 +18,7 @@ Rooms and hallways follow these rules:
 - `dungeon.roomCenters` holds the tile closest to the middle of each room, and it is always inside that room.
 - If the cave has space for a room of the minimum size, the dungeon has at least one room. If not, `dungeon.rooms` is empty and the whole grid is wall.
 
-With the `doors` option, rooms also get [doors](#doors). With the `splitRooms` option, [large rooms are split in two](#split-rooms).
+With the `doors` option, rooms also get [doors](#doors). With the `interiors` option, rooms also get [pre-made interiors](#interiors) with smaller side rooms and pillars.
 
 Check out the [better-dungeons interactive demo](https://dankcellar.github.io/better-dungeons/)
 
@@ -56,7 +56,7 @@ file.end();
 | `percentWalls` | Chance for a tile to start as a wall, from `0` to `1` |
 | `minRoomWidth`, `minRoomLength` | Smallest room size, 0 or more. Fractions are rounded up |
 | `seed` | Any string or number. The same arguments and seed always give the same dungeon, also when the seed is left out |
-| `options` | Optional object. `{ doors: true }` adds [doors](#doors), and `{ splitRooms: true }` adds doors and [splits large rooms](#split-rooms). Both are off by default |
+| `options` | Optional object. `{ doors: true }` adds [doors](#doors), and `{ interiors: true }` adds doors and [pre-made interiors](#interiors). Both are off by default |
 
 Numbers can also be passed as numeric strings. A missing or out-of-range number throws an error that names the argument, and so does an option with the wrong type. To use `options` without a seed, pass `undefined` as the seed.
 
@@ -100,20 +100,37 @@ Some details of the map differ from the one without doors:
 - Two rooms, or two hallways, can touch only at a corner. There is never a door at such a spot.
 - A route in `dungeon.paths` can cross the side of a room next to its door, instead of through it.
 
-### Split rooms
+### Interiors
 
 ```js
-const dungeon = createDungeon(100, 100, 0.3, 5, 5, "my seed", { splitRooms: true });
+const dungeon = createDungeon(100, 100, 0.3, 5, 5, "my seed", { interiors: true });
 ```
 
-Every large room is split into two rooms, with a straight wall and one door between them. This also turns on [doors](#doors) for the whole map, because the inner wall follows the same rules: it stands between two tiles, and only its door connects them. Passing `doors: false` together with `splitRooms: true` throws an error.
+Most rooms get a pre-made interior, such as a closet in a corner, a row of cells, a vault behind a back room, pillars, niches or a round shape. About 1 in 10 rooms stays plain, and so does a room where no interior fits. This also turns on [doors](#doors), because side rooms need them. Passing `doors: false` together with `interiors: true` throws an error.
 
-- A room is large when each part has space for a room of the minimum size, where a minimum below 3 counts as 3. A room with a cutout stays whole if every such wall would be broken into two pieces by the cutout.
-- Rooms and hallways are laid out as with only `doors`. Some doors can move or be added. In rare cases a door is left out, or a few hallway tiles stay open or become wall instead.
-- Each part is a room of its own in `dungeon.rooms`, `dungeon.roomIndexes` and `dungeon.roomCenters`. The left or upper part keeps the index of the room, and the other part is added at the end, so all other rooms keep their index.
+- The hallway tiles and the places of their doors are the same as with only `doors`. Interiors only change the inside of rooms, so a hallway can now lead into a side room.
+- Every side room is a room of its own in `dungeon.rooms`, `dungeon.roomIndexes` and `dungeon.roomCenters`. The main room keeps its index, and side rooms are added at the end.
+- The minimum room size applies before interiors are added. Side rooms and what is left of the main room can be smaller, but they are at least 2 tiles wide everywhere.
+- Every side room has one door that leads to its main room, directly or through another side room. About half of the side rooms are dead ends, and the others also have a door to a hallway or to another room.
+- Pillars and other solid parts are normal wall tiles, so they are no longer part of the room.
+- The routes in `dungeon.paths` are made before the interiors. Tiles that became solid are left out, so a path can have gaps, and it can cross the side of a side room where there is no door.
+
+The interiors are drawn as text in [utils/interiors.js](utils/interiors.js). They stretch, turn and mirror to fit a room. To add one, draw it there:
+
+```
+aaa.....
+aaa.....
+........
+........
+..#..#..
+........
+........
+```
+
+A `.` is the floor of the main room, `#` is solid, and each letter is a side room. Every space needs to be 2 tiles wide, also between a pillar and a wall. Only rows and columns that are the same as the one next to them can stretch. Any new drawing changes the interiors of existing seeds.
 
 ## TODO
 
 - Option to prefer more cave or room like features
 - Better room creation for more negative space
-- Add pre-made rooms
+- Add more pre-made interiors

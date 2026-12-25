@@ -24,14 +24,14 @@ export interface Door {
 export interface DungeonOptions {
   /**
    * Adds doors where hallways enter rooms. Off by default, but turned on by
-   * splitRooms.
+   * interiors.
    */
   doors?: boolean;
   /**
-   * Splits large rooms into two rooms with a wall and a door between them. Off
-   * by default. Cannot be combined with doors: false.
+   * Gives most rooms a pre-made interior, such as side rooms, pillars or cut
+   * corners. Off by default. Cannot be combined with doors: false.
    */
-  splitRooms?: boolean;
+  interiors?: boolean;
 }
 
 export interface Dungeon {
@@ -53,7 +53,10 @@ export interface Dungeon {
   roomCenters: Point[];
   /** Indexes of the rooms that can be reached from each other. */
   connectedRooms: number[];
-  /** Tiles of each hallway, including the ones that cross a room. */
+  /**
+   * Tiles of each hallway, including the ones that cross a room. With interiors,
+   * tiles that became solid are left out, so a path can have gaps.
+   */
   paths: Point[][];
   /** Doors between rooms and hallways or other rooms. Empty without the doors option. */
   doors: Door[];

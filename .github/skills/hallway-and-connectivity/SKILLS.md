@@ -2,7 +2,7 @@
 
 ## Use This Skill When
 
-- Editing createHallways(), findPathBetweenPoints(), carveWideHallway(), createDoors(), splitRooms(), or connectivity helpers.
+- Editing createHallways(), findPathBetweenPoints(), carveWideHallway(), createDoors(), createInteriors(), or connectivity helpers.
 - Changing how rooms are connected or which rooms are considered reachable.
 
 ## Connectivity Contract
@@ -34,12 +34,16 @@
 - Every hallway route must cross room borders only at doors or along a border that has one, so all rooms stay reachable.
 - A straight border between the same two areas has one door at most.
 
-## Split Room Rules
+## Interior Rules
 
-- Splits are off by default. They need doors, and they are made after the hallways are carved, so the other rooms and the hallway routes stay the same as with only doors. Doors can differ, and in rare cases a few hallway tiles.
-- The wall between the two parts is one straight piece with exactly one door. Being in one piece is also what keeps each part connected.
-- Each part fits the minimum room size, where a minimum below 3 counts as 3. The first part keeps the room index and the second part is added to the end of rooms.
+- Interiors are off by default and need doors. They are added after the hallways and their doors. Hallway tiles and the places of those doors never change, but a door can then belong to a side room.
+- The rule that routes cross room borders only at doors holds before interiors are added. Afterwards, rooms stay reachable through the inner doors.
 - Random choices come from a separate generator, not from dungeon.prng.
+- The main room keeps the room index, and side rooms are added to the end of rooms.
+- Every space stays one connected area that is two tiles wide everywhere. Both tiles of a door stay in the same space.
+- Every side room gets exactly one inner door, so all floor stays reachable.
+- Solid tiles are never next to a hallway or another room, and never leave two tiles that touch only at a corner.
+- The drawings are in utils/interiors.js. Adding, removing or reordering drawings changes the interiors of every seed.
 
 ## Typical Pitfalls
 
@@ -51,5 +55,5 @@
 ## Minimal Verification Pass
 
 - Zero rooms: connectedRooms and paths should both be empty.
-- One room: connectedRooms should include only index 0 and paths should be empty.
+- One room: without interiors, connectedRooms should include only index 0. Paths should be empty.
 - Multiple rooms: connectedRooms length should monotonically increase after hallway carving.

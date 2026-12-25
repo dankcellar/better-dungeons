@@ -339,8 +339,8 @@
             </label>
 
             <label class="check">
-              <input type="checkbox" id="split-input" />
-              Split large rooms in two (needs doors)
+              <input type="checkbox" id="interiors-input" />
+              Add pre-made interiors (needs doors)
             </label>
 
             <button type="submit" id="btn-generate" class="generate">
@@ -435,7 +435,7 @@
       const minWidthInput = document.getElementById("min-width-input");
       const seedInput = document.getElementById("seed-input");
       const doorsInput = document.getElementById("doors-input");
-      const splitInput = document.getElementById("split-input");
+      const interiorsInput = document.getElementById("interiors-input");
       const progressBar = document.getElementById("generation-progress");
 
       let isGenerating = false;
@@ -675,18 +675,21 @@
             minWidthInput.valueAsNumber,
             minLengthInput.valueAsNumber,
             seed,
-            { doors: doorsInput.checked, splitRooms: splitInput.checked },
+            {
+              doors: doorsInput.checked,
+              interiors: interiorsInput.checked,
+            },
           );
           queueNextStep();
         });
       };
 
-      // Split rooms are joined by doors, so one checkbox follows the other.
-      splitInput.addEventListener("change", () => {
-        doorsInput.checked = doorsInput.checked || splitInput.checked;
+      // Interiors have side rooms with doors, so one checkbox follows the other.
+      interiorsInput.addEventListener("change", () => {
+        doorsInput.checked = doorsInput.checked || interiorsInput.checked;
       });
       doorsInput.addEventListener("change", () => {
-        splitInput.checked = splitInput.checked && doorsInput.checked;
+        interiorsInput.checked = interiorsInput.checked && doorsInput.checked;
       });
 
       controls.addEventListener("submit", (event) => {
