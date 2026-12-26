@@ -3,43 +3,39 @@
 ## Use This Skill When
 
 - You are adding a new feature or modifying dungeon generation behavior.
-- You need to minimize regressions while changing better-dungeons.js.
 
 ## Core Rules
 
 - Make the smallest possible change that satisfies the request.
 - Keep exported API shape stable unless the request explicitly changes it.
 - Preserve deterministic output for a fixed seed unless a behavior change is intended.
-- Do not add tests in this repository.
+- Do not add tests in this repository. Run a script to validate a change instead.
 - Do not add new dependencies unless the request requires it.
+
+## Where Things Are
+
+| File | What it does |
+| --- | --- |
+| index.d.ts | The public types and their documentation |
+| src/index.js | createDungeon() and createDungeonSteps() |
+| src/options.js | Defaults and checks of the options |
+| src/sizes.js | The sizes that rooms can have, and how often |
+| src/main-path.js | Plans the rooms of the main path: roles, themes, sizes and where they should be |
+| src/planner.js | Puts rooms and hallways on an endless map |
+| src/places.js | Lists where a new room can be attached |
+| src/routes.js | Lists the ways that a hallway can take |
+| src/room-rating.js | Rates how well a drawing suits a place |
+| src/drawings.js, src/rooms/ | The pre-made rooms, turned and mirrored |
+| src/room-kinds.js, src/themes.js | What each room is for, and which themes go together |
+| src/plain-rooms.js | Draws the rooms of the theme plain |
+| src/draw.js | Draws a finished plan into a grid, and decides about doors |
+| src/rectangles.js, src/random.js, src/tiles.js | Helpers |
+| src/types.d.ts | Types that are only used inside the package |
 
 ## Recommended Implementation Flow
 
-1. Read better-dungeons.js from top to bottom and identify affected methods.
-2. Trace where updated state is consumed later in createDungeonSteps().
-3. Implement changes using immutable grid snapshots (copy row arrays before mutating).
-4. Keep tile semantics consistent:
-   - 0 walkable
-   - 1 wall
-   - 2 room
-   - 3 hallway
-   - 4 door (pre-made rooms only)
-   - 5 support column, solid (pre-made rooms only)
-5. Ensure related state stays synchronized:
-   - rooms
-   - roomNames
-   - roomThemes
-   - roomIndexes
-   - roomCenters
-   - connectedRooms
-   - paths
-   - mainPath
-6. Update README.md only when behavior, tile meanings, or usage changes.
-7. If docs/demo behavior changes, update docs/demo-entry.js and docs/bundle.js together.
-
-## Completion Checklist
-
-- No accidental API renames in exports.
-- No unreachable branches introduced in generation flow.
-- No mutation leaks between intermediate grid snapshots.
-- All comments and doc comments still match behavior.
+1. Follow a dungeon through src/index.js: getSettings(), createPlan(), drawDungeon().
+2. Change the step where the behavior belongs. The planner knows no tiles, and draw.js never changes a plan.
+3. Run `npm run types` and `npm run example`.
+4. Create a few hundred dungeons with different options and seeds in a script outside of the repository, and check the rules in the README section "What you can rely on".
+5. Update index.d.ts, README.md and CHANGELOG.md when options, output or rules change.

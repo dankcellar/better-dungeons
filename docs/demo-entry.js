@@ -1,4 +1,4 @@
-import betterdungeons, { createDungeonSteps } from "../better-dungeons.js";
+import * as betterDungeons from "../src/index.js";
 
-window.betterdungeons = betterdungeons;
-window.createDungeonSteps = createDungeonSteps;
+// The script in index.html uses the package from here.
+window.betterDungeons = betterDungeons;
