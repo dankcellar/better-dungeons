@@ -45,18 +45,17 @@ export default {
     "Flanking Towers Gate",
     // crypt
     "Pharaoh's Descent",
-    "Round Barrow",
     "Robbed Grave",
     "Valley Tomb Entrance",
     "Bier House",
     "Funeral Gate",
     "Mourners' Portico",
-    "Grave Shaft Landing",
     "Mausoleum Step",
     "Gate of Farewells",
     "Lychgate",
     "Last Daylight",
     "Hearse Porch",
+    "Grave Shaft Landing",
     // temple
     "Pylon of the Sun",
     "Temple Forecourt",
@@ -616,7 +615,6 @@ export default {
     "Carpet Landing Pad",
     // depths
     "Dwarven Market Street",
-    "Slag Tip",
     "Clan Elders' Table",
     // wilds
     "Sunken Villa",
@@ -657,6 +655,7 @@ export default {
     "Behind the Haberdashery",
     "Working the Crowd",
     "Which Booth Is He In",
+    "Burglars' Race",
   ],
   // Rooms to eat in.
   dining: [
@@ -1171,6 +1170,7 @@ export default {
     "Lady and Two Suitors",
     "Rich Side Poor Side",
     "Filing Past the Coffin",
+    "Round Barrow",
     // temple
     "Tomb of the First Abbot",
     // depths
@@ -1237,7 +1237,6 @@ export default {
     "Money Changers",
     "Counting House",
     "Bribe Office",
-    "Burglars' Race",
     "Blackmail Archive",
   ],
   // Laboratories, forges, mills and mines.
@@ -1306,6 +1305,7 @@ export default {
     "Carts Under the Chutes",
     "Salt Cutters at Work",
     "Stoker's Coal Hole",
+    "Slag Tip",
     // wilds
     "Flint Knappers' Ledge",
     // rogues
