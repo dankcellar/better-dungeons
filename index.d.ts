@@ -41,7 +41,7 @@ export interface DungeonOptions {
   minRoomSize?: number;
   /**
    * The longest side that a room can have, from 5 to 100 tiles. Pre-made rooms have sides
-   * of 5, 8, 13 and 21 tiles. The default is 21.
+   * of 5, 8, 13 and 21 tiles. The default is 21, or minRoomSize when that is higher.
    */
   maxRoomSize?: number;
   /**

@@ -28,7 +28,7 @@ const HALLWAY_POINTS = -2;
 const RANDOM_POINTS = 24;
 
 // The highest cost of a hallway that closes a ring or a loop. It can lead around the
-// room, so the longest side of the room comes on top. It also gets a little higher with
+// room, so the longest side of the room comes on top. It also gets a tenth higher with
 // every plan that did not work.
 const MAX_SECOND_COST = 30;
 
@@ -49,7 +49,7 @@ const MIN_WAYS_OUT = 8;
 const GROWTH = 0.25;
 const MAX_GROWTHS = 30;
 
-// Most plans work the first time. The hardest settings need up to about 30.
+// Most plans work the first time. The hardest settings need up to about 40.
 const MAX_FAILURES = 1000;
 
 // Larger than any map.
@@ -391,7 +391,8 @@ class Planner {
    */
   findSecondHallway({ floor, entrances, step }, place, { from, hallway }) {
     const isRing = this.settings.layout === "ring";
-    const maxCost = MAX_SECOND_COST + Math.max(floor.width, floor.height) + this.failures;
+    const maxCost =
+      (MAX_SECOND_COST + Math.max(floor.width, floor.height)) * (1 + this.failures / 10);
     const targets = this.freeEntrances.filter(({ room }) =>
       isRing
         ? room === 0

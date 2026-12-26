@@ -39,14 +39,14 @@ console.log(dungeon.mainPath.map((room) => dungeon.rooms[room].name));
 | --- | --- | --- |
 | `rooms` | `20` | Number of rooms, up to 1,000. The dungeon always has exactly this many |
 | `minRoomSize` | `5` | The shortest side that a room can have, from 5 to 100 tiles |
-| `maxRoomSize` | `21` | The longest side that a room can have, up to 100 tiles |
+| `maxRoomSize` | `21` | The longest side that a room can have, up to 100 tiles. When it is left out, a `minRoomSize` above 21 raises it |
 | `theme` | `"mixed"` | The [style of the rooms](#themes): `"mixed"`, `"plain"` or a single theme |
 | `layout` | `"path"` | The [way the dungeon leads](#layouts): `"path"`, `"loops"` or `"ring"` |
-| `seed` | random | Any string or number |
+| `seed` | random | Any string or finite number |
 
 There is no option for the size of the map. It is always as large as its rooms and hallways need. An option with an unknown name or a wrong value throws an error that says what is allowed.
 
-A dungeon with 20 rooms takes a few hundredths of a second, and one with 1,000 rooms takes several seconds.
+A dungeon with 20 rooms takes a few hundredths of a second, and one with 1,000 rooms takes several seconds, or longer with only very large rooms.
 
 ### Layouts
 
@@ -77,7 +77,7 @@ A dungeon is plain data, so you can save it as JSON or send it to a worker.
 | `grid` | The [tiles](#tiles), read as `grid[y][x]` |
 | `width`, `height` | Size of the grid |
 | `rooms` | All [rooms](#rooms) |
-| `hallways` | All hallways, each with the indexes of its `rooms` and its `tiles` |
+| `hallways` | All hallways, and doorways between two rooms that share a wall. Each has the indexes of its `rooms` and its `tiles` |
 | `mainPath` | Indexes of the rooms on the way from the start to the end. In a ring, the way goes on from the end and back to the start |
 | `start`, `end` | Index of the first and the final room |
 | `roomIndexes` | The index of the room for every tile, or `-1`. Read as `roomIndexes[y][x]` |
@@ -99,7 +99,7 @@ A dungeon is plain data, so you can save it as JSON or send it to a worker.
 | --- | --- |
 | `name` | Name of a pre-made room, such as `"Banquet Hall"` |
 | `theme` | Theme of the room |
-| `kind` | What a pre-made room is for, such as `"kitchen"`, `"guard"` or `"tomb"` |
+| `kind` | What a pre-made room is for, such as `"kitchen"`, `"guard"` or `"tomb"`. See [all kinds](#kinds) |
 | `x`, `y`, `width`, `height` | The floor without the outer wall |
 | `center` | The room tile closest to the middle, for example to put a player or a monster on |
 | `tiles` | All tiles that you can walk on, with the doors |
@@ -137,7 +137,7 @@ for (const dungeon of createDungeonSteps({ rooms: 12, seed: "my seed" })) {
 
 ## Adding a room
 
-The rooms are drawn as text in the [src/rooms](src/rooms) folder, one file per theme:
+The rooms are drawn as text in the [src/rooms](src/rooms) folder, one file per theme. Each file sorts its rooms by [kind](#kinds):
 
 ```js
 "Banquet Hall": `
@@ -161,12 +161,37 @@ The rooms are drawn as text in the [src/rooms](src/rooms) folder, one file per t
 - A column needs floor on all four sides. A wall has to be attached to the outer wall or enclose a room of its own. Use columns or piers of at least 2x2 tiles for everything that stands free.
 - Make a room either an exact mirror image of itself, with its entrances, doors and columns, or clearly irregular. A room that is only almost symmetrical looks like a mistake.
 - Leave out furniture and other objects, and check that the plan still makes sense when it is turned and mirrored.
-- Add the name to a kind in [src/room-kinds.js](src/room-kinds.js), such as `guard` or `kitchen`. The kind tells the generator where the room makes sense. A room for the start of a map is a `gate`, and one for its end is `final`. A ring leads through its final room, so every theme needs some with entrances on two sides, best in each size that has final rooms.
+- A ring leads through its final room, so every theme needs some rooms of the kind `final` with entrances on two sides, best in each size that has final rooms.
 - Any new drawing changes the maps of existing seeds.
+
+### Kinds
+
+The kind says what a room is for. The generator uses it to choose a room that suits its place on the map and the rooms around it.
+
+| Kind | Rooms |
+| --- | --- |
+| `gate` | Where you arrive from outside. The first room of a map is one of these, if one fits |
+| `final` | The climax of a map. The final room is one of these, if one fits |
+| `guard` | Guard posts, defenses and traps |
+| `link` | Corridors, stairs, galleries and other rooms that lead somewhere else |
+| `hall` | Rooms where many people meet, and large open spaces |
+| `dining` | Rooms to eat in |
+| `kitchen` | Rooms to cook in |
+| `store` | Cellars, armories and warehouses |
+| `living` | Bedrooms, barracks and other rooms where people live |
+| `water` | Baths, wells, springs and cisterns |
+| `stable` | Rooms where people keep animals |
+| `cells` | Prisons and cages |
+| `shrine` | Chapels, altars and other places of worship |
+| `tomb` | Graves and burial chambers |
+| `study` | Libraries, offices and rooms to think in |
+| `workshop` | Laboratories, forges, mills and mines |
+| `vault` | Treasure and secrets |
+| `lair` | Dens and nests |
 
 ## Development
 
-There are no test files. `npm test` checks the types, prints a dungeon and builds the demo. To see the demo, run `npm run build:docs` and open `docs/index.html`.
+There are no test files. `npm test` checks the types, prints a dungeon and builds the demo. To see the demo, run `npm run build:docs` and open `docs/index.html`. [AGENTS.md](AGENTS.md) says where things are and what to look out for.
 
 ## TODO
 
