@@ -1,13 +1,10 @@
 {
   "compilerOptions": {
-    "allowJs": true,
     "checkJs": true,
     "strict": true,
     "noEmit": true,
     "module": "nodenext",
-    "target": "es2023",
-    "lib": ["es2023"],
-    "types": []
+    "lib": ["es2022"]
   },
   "include": ["src"]
 }

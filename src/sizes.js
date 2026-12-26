@@ -19,36 +19,31 @@ const SIZES = [
 ];
 
 /**
- * Tells how long a side can be. Pre-made rooms only have the exact sizes. The sides of
- * plain rooms are spread over everything from the shortest to the longest one.
- * @param {number} side - A side from SIZES.
- * @param {Settings} settings
- * @returns {{min: number, max: number}} The minimum is higher when no length fits.
- */
-const getRange = (side, { theme, minRoomSize, maxRoomSize }) => {
-  if (theme !== "plain") {
-    return { min: Math.max(minRoomSize, side), max: Math.min(maxRoomSize, side) };
-  }
-  const [shortest, longest] = [SIDES[0], SIDES[SIDES.length - 1]];
-  const [min, max] = [SIDES[Math.max(0, SIDES.indexOf(side) - 1)], side].map(
-    (length) =>
-      minRoomSize +
-      Math.round(((length - shortest) / (longest - shortest)) * (maxRoomSize - minRoomSize)),
-  );
-  return { min, max };
-};
-
-/**
- * Lists the sizes that rooms can have.
+ * Lists the sizes that rooms can have. Pre-made rooms only have the exact sizes. The sides
+ * of plain rooms are spread over everything from the shortest to the longest one.
  * @param {Settings} settings
  * @returns {SizeRange[]} From the largest to the smallest.
  */
-export const getSizes = (settings) =>
-  SIZES.map(({ short, long, ...weights }) => ({
+export const getSizes = ({ theme, minRoomSize, maxRoomSize }) => {
+  if (theme !== "plain") {
+    return SIZES.filter(({ short, long }) => short >= minRoomSize && long <= maxRoomSize).map(
+      ({ short, long, ...weights }) => ({ ...weights, min: { short, long }, max: { short, long } }),
+    );
+  }
+
+  // All sides are stretched to go from minRoomSize to maxRoomSize. A plain room can have any
+  // length from the next smaller side up to its own.
+  const [shortest, longest] = [SIDES[0], SIDES[SIDES.length - 1]];
+  const stretch = (/** @type {number} */ side) =>
+    minRoomSize +
+    Math.round(((side - shortest) / (longest - shortest)) * (maxRoomSize - minRoomSize));
+  const getSmaller = (/** @type {number} */ side) => SIDES[Math.max(0, SIDES.indexOf(side) - 1)];
+  return SIZES.map(({ short, long, ...weights }) => ({
     ...weights,
-    short: getRange(short, settings),
-    long: getRange(long, settings),
-  })).filter(({ short, long }) => short.min <= short.max && long.min <= long.max);
+    min: { short: stretch(getSmaller(short)), long: stretch(getSmaller(long)) },
+    max: { short: stretch(short), long: stretch(long) },
+  }));
+};
 
 /**
  * Picks one exact size.
@@ -56,7 +51,7 @@ export const getSizes = (settings) =>
  * @param {Random} random
  * @returns {Size}
  */
-export const pickSize = ({ short, long }, random) => {
-  const sides = [random.integer(short.min, short.max), random.integer(long.min, long.max)];
+export const pickSize = ({ min, max }, random) => {
+  const sides = [random.integer(min.short, max.short), random.integer(min.long, max.long)];
   return { short: Math.min(...sides), long: Math.max(...sides) };
 };

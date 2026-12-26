@@ -1,18 +1,14 @@
 /**
- * Turns a text into a number with the cyrb53 hash.
+ * Turns a text into a number with the FNV-1a hash.
  * @param {string} text
  * @returns {number}
  */
 const hash = (text) => {
-  let h1 = 0xdeadbeef;
-  let h2 = 0x41c6ce57;
+  let result = 0x811c9dc5;
   for (let i = 0; i < text.length; i += 1) {
-    const code = text.charCodeAt(i);
-    h1 = Math.imul(h1 ^ code, 2654435761);
-    h2 = Math.imul(h2 ^ code, 1597334677);
+    result = Math.imul(result ^ text.charCodeAt(i), 0x01000193);
   }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  return h1 >>> 0;
+  return result;
 };
 
 /** Random numbers that are always the same for the same seed. */

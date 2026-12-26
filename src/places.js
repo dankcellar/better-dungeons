@@ -1,47 +1,37 @@
-/** @import { Rectangle, Point } from "../index.js" */
-/** @import { Drawing, Entrance, Layout, Place } from "./types.js" */
-import { getLayouts } from "./drawings.js";
-import { getRoutesToNewRoom } from "./routes.js";
+/** @import { Point, Rectangle } from "../index.js" */
+/** @import { Drawing, Entrance, Place, Route } from "./types.js" */
+import { getTurned } from "./drawings.js";
+import { getFront, getTiles } from "./rectangles.js";
+import { getRoutesToNewRoom, isFacing } from "./routes.js";
 
 /**
- * Finds the entrances of a layout on the map.
- * @param {Layout} layout
- * @param {Rectangle} floor - The floor of the room.
- * @returns {Entrance[]}
+ * Lists the places for a new room, turned in every direction and with each of its entrances.
+ * @param {Drawing} drawing
+ * @param {(to: Entrance) => (Point & Partial<Route>)[]} getWays - Lists the ways to an
+ *   entrance: where they put the first tile of the floor, and the hallway if there is one.
+ * @returns {Place[]}
  */
-export const placeEntrances = ({ entrances }, floor) =>
-  entrances.map((entrance) => ({
-    ...entrance,
-    cells: entrance.cells.map(({ x, y }) => ({ x: floor.x - 1 + x, y: floor.y - 1 + y })),
-  }));
-
-/**
- * Creates the floor of a layout.
- * @param {Layout} layout
- * @param {Point} origin - Where tile 0,0 of the layout is, a corner of the outer wall.
- * @returns {Rectangle}
- */
-const getFloor = ({ width, height }, { x, y }) => ({ x: x + 1, y: y + 1, width, height });
+const listPlaces = (drawing, getWays) =>
+  getTurned(drawing).flatMap((turned) =>
+    turned.entrances.flatMap((to, entrance) =>
+      getWays(to).map(({ x, y, parts = [], cost = 0 }) => ({
+        drawing: turned,
+        floor: { x, y, width: turned.width, height: turned.height },
+        entrance,
+        parts,
+        cost,
+      })),
+    ),
+  );
 
 /**
  * Lists the places for a new room at the end of a short hallway.
  * @param {Entrance} from - The entrance where the hallway starts.
  * @param {Drawing} drawing
- * @param {boolean} isMain - True for the main path.
  * @returns {Place[]}
  */
-export const getPlacesNearby = (from, drawing, isMain) =>
-  getLayouts(drawing).flatMap((layout) =>
-    layout.entrances.flatMap((to, entrance) =>
-      getRoutesToNewRoom(from, to, isMain).map(({ route, origin }) => ({
-        drawing,
-        layout,
-        entrance,
-        floor: getFloor(layout, origin),
-        route,
-      })),
-    ),
-  );
+export const getPlacesNearby = (from, drawing) =>
+  listPlaces(drawing, (to) => getRoutesToNewRoom(from, to));
 
 /**
  * Lists the places for a new room that shares a wall with another one. The doorway is in
@@ -50,21 +40,13 @@ export const getPlacesNearby = (from, drawing, isMain) =>
  * @param {Drawing} drawing
  * @returns {Place[]}
  */
-export const getPlacesNextDoor = ({ cells, dx, dy }, drawing) =>
-  getLayouts(drawing).flatMap((layout) =>
-    layout.entrances.flatMap((to, entrance) => {
-      const extra = (cells.length - to.cells.length) / 2;
-      if (to.dx !== -dx || to.dy !== -dy || !Number.isInteger(extra)) {
-        return [];
-      }
-      const origin = {
-        x: cells[0].x + (dx === 0 ? extra : 0) - to.cells[0].x,
-        y: cells[0].y + (dy === 0 ? extra : 0) - to.cells[0].y,
-      };
-      const floor = getFloor(layout, origin);
-      return [{ drawing, layout, entrance, floor, route: { parts: [], cost: 0 } }];
-    }),
-  );
+export const getPlacesNextDoor = (from, drawing) =>
+  listPlaces(drawing, (to) => {
+    const x = from.x + (from.width - to.width) / 2 - to.x;
+    const y = from.y + (from.height - to.height) / 2 - to.y;
+    const isExact = Number.isInteger(x) && Number.isInteger(y);
+    return isFacing(from, to) && isExact ? [{ x, y }] : [];
+  });
 
 /**
  * Lists the places for a new room that opens to the side of a hallway.
@@ -73,16 +55,13 @@ export const getPlacesNextDoor = ({ cells, dx, dy }, drawing) =>
  * @returns {Place[]}
  */
 export const getPlacesAtHallway = (part, drawing) =>
-  getLayouts(drawing).flatMap((layout) =>
-    layout.entrances.flatMap(({ cells, dx, dy }, entrance) => {
-      const length = dx === 0 ? part.width : part.height;
-      return Array.from({ length: Math.max(0, length - cells.length + 1) }, (_, i) => {
-        const origin = {
-          x: (dx === 0 ? part.x + i : part.x + (dx > 0 ? -1 : part.width)) - cells[0].x,
-          y: (dy === 0 ? part.y + i : part.y + (dy > 0 ? -1 : part.height)) - cells[0].y,
-        };
-        const floor = getFloor(layout, origin);
-        return { drawing, layout, entrance, floor, route: { parts: [], cost: 0 } };
-      });
-    }),
-  );
+  listPlaces(drawing, (to) => {
+    // The entrance can be anywhere in the wall along this side of the hallway.
+    const wall = getFront({ ...part, dx: -to.dx, dy: -to.dy }, 1);
+    return getTiles({
+      x: wall.x - to.x,
+      y: wall.y - to.y,
+      width: wall.width - to.width + 1,
+      height: wall.height - to.height + 1,
+    });
+  });

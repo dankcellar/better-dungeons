@@ -1,26 +1,17 @@
 /** @import { DungeonOptions } from "../index.js" */
 /** @import { Settings } from "./types.js" */
+import { THEMES } from "./drawings.js";
 import { SIDES, getSizes } from "./sizes.js";
-import { THEMES } from "./themes.js";
+
+// The layouts, and how many rooms they need. A ring or a loop needs a few to lead around.
+const MIN_ROOMS = { path: 1, loops: 4, ring: 3 };
 
 /** The ways that a dungeon can lead. */
-export const LAYOUTS = Object.freeze(/** @type {const} */ (["path", "loops", "ring"]));
-
-// A ring or a loop needs a few rooms to lead around.
-const MIN_ROOMS = { path: 1, loops: 4, ring: 3 };
+export const LAYOUTS = Object.freeze(Object.keys(MIN_ROOMS));
 
 // A dungeon with more takes too long.
 const MAX_ROOMS = 1000;
 const MAX_ROOM_SIZE = 100;
-
-/** @type {Omit<Settings, "seed">} */
-const DEFAULTS = {
-  rooms: 20,
-  minRoomSize: 5,
-  maxRoomSize: 21,
-  theme: "mixed",
-  layout: "path",
-};
 
 /**
  * Checks that an option is a whole number.
@@ -61,19 +52,19 @@ const getSettings = (options) => {
       `The options must be an object such as { rooms: 20 }, got ${String(options)}`,
     );
   }
-  const names = [...Object.keys(DEFAULTS), "seed"];
-  Object.keys(options).forEach((name) => checkName("The name of an option", name, names));
-  const given = Object.entries(options).filter(([, value]) => value !== undefined);
-  /** @type {Settings} */
-  const settings = {
-    ...DEFAULTS,
+  const {
+    rooms = 20,
+    minRoomSize = 5,
     // Without a maximum, a high minimum raises it.
-    maxRoomSize: Math.max(DEFAULTS.maxRoomSize, Number(options.minRoomSize) || 0),
-    seed: Math.random().toString(36).slice(2, 10),
-    ...Object.fromEntries(given),
-  };
+    maxRoomSize = minRoomSize > 21 ? minRoomSize : 21,
+    theme = "mixed",
+    layout = "path",
+    seed = Math.random().toString(36).slice(2, 10),
+  } = options;
+  const settings = { rooms, minRoomSize, maxRoomSize, theme, layout, seed };
 
-  const { rooms, minRoomSize, maxRoomSize, theme, layout, seed } = settings;
+  const names = Object.keys(settings);
+  Object.keys(options).forEach((name) => checkName("The name of an option", name, names));
   checkNumber("minRoomSize", minRoomSize, 5, MAX_ROOM_SIZE);
   checkNumber("maxRoomSize", maxRoomSize, minRoomSize, MAX_ROOM_SIZE);
   checkName("theme", theme, ["mixed", "plain", ...THEMES]);
