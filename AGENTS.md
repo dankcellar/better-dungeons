@@ -36,5 +36,6 @@ src/index.js leads through all steps: getSettings() checks the options, createPl
 
 - A patch keeps the dungeon of every seed. New options or properties, or other dungeons for the same seeds, are a minor version. Anything that breaks code is a major one, and CHANGELOG.md says what to change.
 - Set the version in package.json and package-lock.json, and look at what `npm pack --dry-run` lists.
-- Publish by hand with `npm publish`, which runs `npm test` first. A push to master only updates the demo.
+- Then start the workflow "Publish to npm" on master, which runs `npm test` first. A push to master only updates the demo. The workflow needs no token, because npm trusts it: the package's settings on npmjs.com name dankcellar, better-dungeons and publish.yml.
+- The repository only allows actions that are pinned to a full commit, so update the commit and the version behind it together.
 - Do not raise the Node.js version under engines without need. npm silently installs the broken 3.1.1 on versions that a newer release excludes.
