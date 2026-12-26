@@ -43,6 +43,15 @@ export const getTiles = ({ x, y, width, height }) => {
 export const getMiddle = ({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 });
 
 /**
+ * Measures the distance between two points. Math.hypot() is not used, because its last
+ * digits differ between browsers.
+ * @param {Point} a
+ * @param {Point} b
+ * @returns {number}
+ */
+export const getDistance = (a, b) => Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
+
+/**
  * Finds the smallest rectangle around others.
  * @param {Rectangle[]} rectangles - A list that is not empty.
  * @returns {Rectangle}

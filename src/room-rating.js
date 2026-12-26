@@ -1,6 +1,6 @@
 /** @import { Drawing, PlannedRoom, Wish } from "./types.js" */
 /** @import Random from "./random.js" */
-import { getMiddle } from "./rectangles.js";
+import { getDistance, getMiddle } from "./rectangles.js";
 
 // Themes and kinds of rooms that go well next to each other. Every pair is listed once.
 /** @type {Record<string, (string | null)[]>} */
@@ -51,7 +51,8 @@ export const isPair = (a, b) =>
  * Lists the rooms that suit the role of a place. The first room is a gate and the last
  * one a final room, and they are never anywhere else. A room with entrances on only one
  * side is a dead end, so it never lies on the way. A link does the opposite, so it is
- * never at the end of a way. Some sizes have no such room, and then others have to do.
+ * only used where the way can go on. Some sizes have no such room, and then others have to
+ * do.
  * @param {Drawing[]} drawings
  * @param {Wish["role"]} role
  * @param {number} wayCount - Number of hallways that lead to the place.
@@ -78,10 +79,9 @@ export const getSuitableRooms = (drawings, role, wayCount) => {
 export const rateRoom = ({ theme, kind, sideCount }, wish, copies, kindCount, random) => {
   const { role, wayCount, target, neighbor } = wish;
   const isOnWay = role === "way";
-  const isNearCopy = copies.some(({ floor }) => {
-    const { x, y } = getMiddle(floor);
-    return Math.hypot(x - target.x, y - target.y) < MIN_COPY_DISTANCE;
-  });
+  const isNearCopy = copies.some(
+    ({ floor }) => getDistance(getMiddle(floor), target) < MIN_COPY_DISTANCE,
+  );
   // Every hallway should have its own side of the room, without closed entrances on the
   // other sides.
   const unusedSides = sideCount - wayCount;

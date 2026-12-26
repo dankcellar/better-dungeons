@@ -9,6 +9,7 @@ import {
   Space,
   expand,
   getBounds,
+  getDistance,
   getFront,
   getMiddle,
   getSpacing,
@@ -134,19 +135,15 @@ class Planner {
     const starts = this.freeEntrances.filter(({ room }) => room === index - 1);
     const places = starts.flatMap((from) =>
       drawings.flatMap(({ drawing, points }) =>
-        getPlacesNearby(from, drawing).map((place) => {
-          const { x, y } = getMiddle(place.floor);
-          const distance = Math.hypot(x - target.x, y - target.y);
-          return {
-            place,
-            from,
-            points:
-              points +
-              TARGET_POINTS * distance +
-              HALLWAY_POINTS * place.cost +
-              RANDOM_POINTS * this.random.next(),
-          };
-        }),
+        getPlacesNearby(from, drawing).map((place) => ({
+          place,
+          from,
+          points:
+            points +
+            TARGET_POINTS * getDistance(getMiddle(place.floor), target) +
+            HALLWAY_POINTS * place.cost +
+            RANDOM_POINTS * this.random.next(),
+        })),
       ),
     );
     places.sort((a, b) => b.points - a.points);
@@ -275,6 +272,7 @@ class Planner {
       // A loop never leads into the final room.
       .filter(({ from }) => !isLoop || from.room !== this.end)
       .filter(({ from, part }) => !tried.has(part ?? from))
+      // Hardly any room fits where the next two tiles are taken, so this saves time.
       .filter(({ from, part }) => part !== undefined || this.isFree(getFront(from, 2)));
     const listed = this.listDrawings(size);
     return this.random.shuffle(spots).some((spot) => {
@@ -292,7 +290,7 @@ class Planner {
           .shuffle(this.getPlaces(spot, drawing))
           .sort((a, b) => a.cost - b.cost)
           .some((place) =>
-            this.tryPlace(place, spot, neighbor.step, {
+            this.tryPlace(place, spot, neighbor.pathIndex, {
               isWayOut: isWayOutNeeded ? () => true : undefined,
               isClosing: isLoop,
             }),
@@ -337,7 +335,7 @@ class Planner {
    * Adds a room at a place, if there is enough space for it and for all that it needs.
    * @param {Place} place
    * @param {Spot} spot - What it is attached to.
-   * @param {number} step - The step of the main path where the way to it starts.
+   * @param {number} pathIndex - The room of the main path where the way to it starts.
    * @param {object} needs
    * @param {(entrance: Direction) => boolean} [needs.isWayOut] - Tells if the way can go on
    *   from an entrance with space in front. Without it, the way can end here.
@@ -345,7 +343,7 @@ class Planner {
    *   loop.
    * @returns {boolean} False when there is not enough space.
    */
-  tryPlace(place, spot, step, { isWayOut, isClosing }) {
+  tryPlace(place, spot, pathIndex, { isWayOut, isClosing }) {
     const { drawing, floor, parts } = place;
     const hasSpace =
       this.isFree(floor) &&
@@ -353,7 +351,7 @@ class Planner {
     if (!hasSpace) {
       return false;
     }
-    const room = this.createRoom(drawing, floor, step);
+    const room = this.createRoom(drawing, floor, pathIndex);
     if (isWayOut !== undefined && !this.getWaysOut(room.entrances, parts).some(isWayOut)) {
       return false;
     }
@@ -389,7 +387,7 @@ class Planner {
    * @param {Spot} spot - What it is attached to.
    * @returns {PlannedHallway | undefined}
    */
-  findSecondHallway({ floor, entrances, step }, place, { from, hallway }) {
+  findSecondHallway({ floor, entrances, pathIndex }, place, { from, hallway }) {
     const isRing = this.settings.layout === "ring";
     const maxCost =
       (MAX_SECOND_COST + Math.max(floor.width, floor.height)) * (1 + this.failures / 10);
@@ -398,7 +396,7 @@ class Planner {
         ? room === 0
         : (room !== from.room || hallway !== undefined) &&
           room !== this.end &&
-          Math.abs(this.rooms[room].step - step) <= MAX_LOOP_STEPS,
+          Math.abs(this.rooms[room].pathIndex - pathIndex) <= MAX_LOOP_STEPS,
     );
     const own = [floor, ...place.parts];
     return entrances
@@ -470,7 +468,7 @@ class Planner {
    */
   rateDrawings(listed, wish) {
     const drawings = getSuitableRooms(listed, wish.role, wish.wayCount);
-    // Rooms of another theme are only an option when there are too few left.
+    // This only saves time, because rateRoom() prefers unused rooms of the right theme anyway.
     const unused = drawings.filter(
       ({ name, theme }) => theme === wish.theme && !this.copies.has(name),
     );
@@ -488,17 +486,17 @@ class Planner {
    * Creates a room that is not on the map yet.
    * @param {Drawing} drawing
    * @param {Rectangle} floor
-   * @param {number} step - The step of the main path where the way to it starts.
+   * @param {number} pathIndex - The room of the main path where the way to it starts.
    * @returns {PlannedRoom}
    */
-  createRoom(drawing, floor, step) {
+  createRoom(drawing, floor, pathIndex) {
     const entrances = drawing.entrances.map((entrance) => ({
       ...entrance,
       x: floor.x + entrance.x,
       y: floor.y + entrance.y,
       room: this.rooms.length,
     }));
-    return { drawing, floor, entrances, step };
+    return { drawing, floor, entrances, pathIndex };
   }
 
   /** @param {PlannedRoom} room */

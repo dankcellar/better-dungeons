@@ -49,8 +49,8 @@ export interface PlannedRoom {
   drawing: Drawing;
   floor: Rectangle;
   entrances: PlannedEntrance[];
-  /** The step of the main path where the way to the room starts. */
-  step: number;
+  /** Index of the room of the main path where the way to this one starts, or its own. */
+  pathIndex: number;
 }
 
 /** A hallway. Without parts it is a doorway between two rooms that share a wall. */

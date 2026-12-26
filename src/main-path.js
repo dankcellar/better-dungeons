@@ -2,7 +2,7 @@
 /** @import { Direction, Settings, SizeRange, Step } from "./types.js" */
 /** @import Random from "./random.js" */
 import { THEMES, getDrawings } from "./drawings.js";
-import { DIRECTIONS } from "./rectangles.js";
+import { DIRECTIONS, getDistance } from "./rectangles.js";
 import { isPair } from "./room-rating.js";
 import { pickSize } from "./sizes.js";
 
@@ -73,9 +73,8 @@ const createCurve = (isRing, maxWaves, random) => {
  */
 const getDistances = (points) => {
   let distance = 0;
-  return points.map(({ x, y }, i) => {
-    const previous = points[Math.max(0, i - 1)];
-    distance += Math.hypot(x - previous.x, y - previous.y);
+  return points.map((point, i) => {
+    distance += getDistance(point, points[Math.max(0, i - 1)]);
     return distance;
   });
 };
@@ -135,19 +134,21 @@ const planMainPath = ({ rooms, theme, layout }, sizes, random) => {
   const end = isRing ? Math.floor(count / 2) : count - 1;
 
   const themes = chooseThemes(theme, Math.ceil(count / ROOMS_PER_THEME), random);
-  const steps = Array.from({ length: count }, (_, step) => {
+  const steps = Array.from({ length: count }, (_, index) => {
     /** @type {Step["role"]} */
     let role = "way";
-    if (step === end) {
+    if (index === end) {
       role = "final";
-    } else if (step === 0) {
+    } else if (index === 0) {
       role = "gate";
     }
-    const isLast = step === count - 1;
-    const isOnWay = isRing || (step > 0 && !isLast);
+    const isLast = index === count - 1;
+    const isOnWay = isRing || (index > 0 && !isLast);
     // Loops need entrances that the main path leaves free.
     const wayCount = (isOnWay ? 2 : 1) + (layout === "loops" && !isLast ? 1 : 0);
-    const stepTheme = themes[Math.floor((step * themes.length) / count)];
+    const stepTheme = themes[Math.floor((index * themes.length) / count)];
+    // Not every size has a gate or a final room with enough entrances. All other rooms can
+    // have any size.
     const suitable = sizes.filter(({ min }) =>
       getDrawings(min, stepTheme).some(
         ({ kind, sideCount }) => kind === role && sideCount >= wayCount,

@@ -1,6 +1,6 @@
 /** @import { Dungeon, Point, Tile } from "../index.js" */
 /** @import { Plan, PlannedHallway, PlannedRoom } from "./types.js" */
-import { expand, getFront, getTiles } from "./rectangles.js";
+import { expand, getDistance, getFront, getTiles } from "./rectangles.js";
 import { TILES } from "./tiles.js";
 
 // Doors of two rooms at the same hallway look like an airlock when they are closer than
@@ -69,10 +69,10 @@ const getOpenings = ({ parts, openings }, rooms) => {
  * @param {Point} middle
  * @returns {Point}
  */
-const getClosest = (tiles, middle) => {
-  const getDistance = (/** @type {Point} */ { x, y }) => Math.hypot(x - middle.x, y - middle.y);
-  return tiles.reduce((best, tile) => (getDistance(tile) < getDistance(best) ? tile : best));
-};
+const getClosest = (tiles, middle) =>
+  tiles.reduce((best, tile) =>
+    getDistance(tile, middle) < getDistance(best, middle) ? tile : best,
+  );
 
 /**
  * Draws the first rooms of a plan and the hallways between them into a grid.
@@ -103,7 +103,7 @@ const drawDungeon = (plan, count = plan.rooms.length) => {
       tiles.filter((tile) => grid[tile.y][tile.x] === TILES.ROOM),
       { x: x + (floor.width - 1) / 2, y: y + (floor.height - 1) / 2 },
     );
-    return { name, theme, kind, ...floor, x, y, center, tiles };
+    return { name, theme, kind, ...floor, x, y, center: { ...center }, tiles };
   });
 
   const hallways = plan.hallways
@@ -126,7 +126,7 @@ const drawDungeon = (plan, count = plan.rooms.length) => {
             grid[point.y][point.x] = hasDoor ? TILES.DOOR : TILES.HALLWAY;
             tiles.push(point);
             if (hasDoor) {
-              rooms[room].tiles.push(point);
+              rooms[room].tiles.push({ ...point });
             }
           });
         });
