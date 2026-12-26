@@ -51,7 +51,7 @@ A dungeon with 20 rooms takes a few hundredths of a second, and one with 1,000 r
 ### Layouts
 
 - `path` leads from a start to an end, with other rooms on the side. There is only one way to every room.
-- `loops` also leads from a start to an end, but some hallways lead around, so there is more than one way. There is about one loop for every 8 rooms, and always at least one. A map with only small rooms can have fewer, because they have few entrances. It needs at least 4 rooms.
+- `loops` also leads from a start to an end, but some hallways lead around, so there is more than one way. There is about one loop for every 8 rooms, and always at least one. A map with only small rooms, or only the large rooms of a single theme, can have fewer. It needs at least 4 rooms.
 - `ring` leads all the way round and back to the start, with the end about halfway. It needs at least 3 rooms.
 
 ### Themes

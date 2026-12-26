@@ -12,8 +12,10 @@ const HALLWAY_TILES = 5;
 // About how many rooms of the main path share a theme.
 const ROOMS_PER_THEME = 4;
 
-// The main path has a wave for this many rooms side by side on the map.
+// The main path has a wave for this many rooms side by side on the map, but at most the
+// second number of waves. A path with hundreds of rooms would often run into a dead end.
 const ROOMS_PER_WAVE = 1.8;
+const MAX_WAVES = 7;
 
 // How many rooms the main path has for every room that would lie side by side along its
 // curve.
@@ -106,17 +108,16 @@ const planMainPath = ({ rooms, theme, layout }, sizes, random) => {
   const isRing = layout === "ring";
   // About how many rooms lie side by side on the map.
   const roomsAcross = Math.sqrt(rooms);
-  const maxWaves = Math.max(1, Math.floor(roomsAcross / ROOMS_PER_WAVE));
-  const curve = createCurve(isRing, maxWaves, random);
+  const waves = Math.max(1, Math.floor(roomsAcross / ROOMS_PER_WAVE));
+  const curve = createCurve(isRing, Math.min(MAX_WAVES, waves), random);
   const distances = getDistances(curve);
   const curveLength = distances[CURVE_POINTS];
   const count = Math.min(
     rooms,
-    Math.max(
-      Math.round(MIN_PATH_LENGTH * roomsAcross),
-      Math.min(
-        Math.round(MAX_PATH_SHARE * rooms),
-        Math.round(PATH_DENSITY * curveLength * roomsAcross),
+    Math.round(
+      Math.max(
+        MIN_PATH_LENGTH * roomsAcross,
+        Math.min(MAX_PATH_SHARE * rooms, PATH_DENSITY * curveLength * roomsAcross),
       ),
     ),
   );

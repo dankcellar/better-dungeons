@@ -26,7 +26,7 @@ const getDrawnTile = ({ drawing, floor }, { x, y }) =>
 
 /**
  * Finds the openings at the ends of a hallway, and chooses which of them have a door. It
- * is left out when another room has one close by.
+ * is left out when another door is close by.
  * @param {PlannedHallway} hallway
  * @param {PlannedRoom[]} rooms
  * @returns {{room: number, cells: Point[], hasDoor: boolean}[]}

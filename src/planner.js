@@ -48,7 +48,7 @@ const MIN_WAYS_OUT = 8;
 const GROWTH = 0.25;
 const MAX_GROWTHS = 30;
 
-// Most plans work the first time. The hardest settings need up to about 30.
+// Most plans work the first time. The hardest settings need up to about 50.
 const MAX_FAILURES = 1000;
 
 // Larger than any map.
@@ -85,8 +85,8 @@ class Planner {
     // How many rooms of every kind each theme has.
     /** @type {Map<string, number>} */
     this.kindCounts = new Map();
-    // The entrances and parts of hallways without a place for a room, by its size and the
-    // bounds.
+    // The entrances and parts of hallways where a room was already tried, by its size and the
+    // bounds. Trying them again would take time and hardly ever help.
     /** @type {Map<string, Set<Rectangle>>} */
     this.tried = new Map();
     this.space = new Space();
