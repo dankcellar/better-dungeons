@@ -1,9 +1,10 @@
 /** @import { Point, Room } from "../index.js" */
-/** @import { Settings, SizeRange, Step } from "./types.js" */
+/** @import { Direction, Settings, SizeRange, Step } from "./types.js" */
 /** @import Random from "./random.js" */
-import { getDrawings } from "./drawings.js";
+import { THEMES, getDrawings } from "./drawings.js";
+import { DIRECTIONS, getDistance } from "./rectangles.js";
+import { isPair } from "./room-rating.js";
 import { pickSize } from "./sizes.js";
-import { THEMES, isMatchingTheme } from "./themes.js";
 
 // About how many tiles a hallway of the main path adds between two rooms.
 const HALLWAY_TILES = 5;
@@ -11,20 +12,22 @@ const HALLWAY_TILES = 5;
 // About how many rooms of the main path share a theme.
 const ROOMS_PER_THEME = 4;
 
-// The main path has at least this many rooms times the square root of all rooms, but at
-// most this share of them.
-const MIN_PATH_LENGTH = 1.5;
+// The main path has a wave for this many rooms side by side on the map, but at most the
+// second number of waves. A path with hundreds of rooms would often run into a dead end.
+const ROOMS_PER_WAVE = 1.8;
+const MAX_WAVES = 7;
+
+// How many rooms the main path has for every room that would lie side by side along its
+// curve.
+const PATH_DENSITY = 0.85;
+
+// The main path has at most this share of all rooms, but always at least the second number
+// times the rooms side by side on the map. So nearly all rooms of a tiny map lie on it.
 const MAX_PATH_SHARE = 0.6;
+const MIN_PATH_LENGTH = 1.5;
 
 // The final room has one of this many sizes, the largest that suit it.
 const FINAL_SIZES = 3;
-
-const DIRECTIONS = [
-  { dx: 1, dy: 0 },
-  { dx: 0, dy: 1 },
-  { dx: -1, dy: 0 },
-  { dx: 0, dy: -1 },
-];
 
 // Number of points that a curve is measured with.
 const CURVE_POINTS = 400;
@@ -37,21 +40,6 @@ const ROUNDING = 1e-6;
  * @returns {number} The value without its last digits.
  */
 const round = (value) => Math.round(value / ROUNDING) * ROUNDING;
-
-/**
- * Computes the average of a value over all sizes.
- * @param {SizeRange[]} sizes
- * @param {"pathWeight" | "sideWeight"} weight
- * @param {(short: number, long: number) => number} getValue
- * @returns {number}
- */
-const getAverage = (sizes, weight, getValue) => {
-  const total = sizes.reduce((sum, size) => sum + size[weight], 0);
-  return sizes.reduce((sum, { short, long, [weight]: count }) => {
-    const value = getValue((short.min + short.max) / 2, (long.min + long.max) / 2);
-    return sum + (value * count) / total;
-  }, 0);
-};
 
 /**
  * Picks the shape of the main path: waves from one side of the map to the other, or a
@@ -79,9 +67,8 @@ const createCurve = (isRing, maxWaves, random) => {
  */
 const getDistances = (points) => {
   let distance = 0;
-  return points.map(({ x, y }, i) => {
-    const previous = points[Math.max(0, i - 1)];
-    distance += Math.hypot(x - previous.x, y - previous.y);
+  return points.map((point, i) => {
+    distance += getDistance(point, points[Math.max(0, i - 1)]);
     return distance;
   });
 };
@@ -100,7 +87,7 @@ const chooseThemes = (theme, count, random) => {
   let last = random.pick(THEMES);
   const themes = [last];
   while (themes.length < count) {
-    const matching = THEMES.filter((next) => isMatchingTheme(last, next));
+    const matching = THEMES.filter((next) => isPair(last, next));
     const unused = matching.filter((next) => !themes.includes(next));
     last = random.pick(unused.length > 0 ? unused : matching);
     themes.push(last);
@@ -114,46 +101,47 @@ const chooseThemes = (theme, count, random) => {
  * @param {Settings} settings
  * @param {SizeRange[]} sizes - Sizes from getSizes().
  * @param {Random} random
- * @returns {{steps: Step[], direction: {dx: number, dy: number}}} The rooms from the first
+ * @returns {{steps: Step[], direction: Direction}} The rooms from the first
  *   one to the last one, and the direction from the start to the other side of the map.
  */
 const planMainPath = ({ rooms, theme, layout }, sizes, random) => {
   const isRing = layout === "ring";
-  const roomTiles = getAverage(sizes, "pathWeight", (a, b) => (a + b) / 2 + HALLWAY_TILES);
-  const getArea = (/** @type {number} */ a, /** @type {number} */ b) => (a + 3) * (b + 3);
-  const mapSide = Math.sqrt(
-    rooms *
-      (0.45 * getAverage(sizes, "pathWeight", getArea) +
-        0.8 * getAverage(sizes, "sideWeight", getArea)),
-  );
-
-  const maxWaves = Math.max(1, Math.floor(mapSide / (1.6 * roomTiles)));
-  const curve = createCurve(isRing, maxWaves, random);
+  // About how many rooms lie side by side on the map.
+  const roomsAcross = Math.sqrt(rooms);
+  const waves = Math.max(1, Math.floor(roomsAcross / ROOMS_PER_WAVE));
+  const curve = createCurve(isRing, Math.min(MAX_WAVES, waves), random);
   const distances = getDistances(curve);
   const curveLength = distances[CURVE_POINTS];
   const count = Math.min(
     rooms,
-    Math.max(
-      3,
-      Math.round(MIN_PATH_LENGTH * Math.sqrt(rooms)),
-      Math.min(Math.round(MAX_PATH_SHARE * rooms), Math.round((curveLength * mapSide) / roomTiles)),
+    Math.round(
+      Math.max(
+        MIN_PATH_LENGTH * roomsAcross,
+        Math.min(MAX_PATH_SHARE * rooms, PATH_DENSITY * curveLength * roomsAcross),
+      ),
     ),
   );
   const end = isRing ? Math.floor(count / 2) : count - 1;
 
   const themes = chooseThemes(theme, Math.ceil(count / ROOMS_PER_THEME), random);
-  const steps = Array.from({ length: count }, (_, step) => {
+  const steps = Array.from({ length: count }, (_, index) => {
     /** @type {Step["role"]} */
     let role = "way";
-    if (step === end) {
+    if (index === end) {
       role = "final";
-    } else if (step === 0) {
+    } else if (index === 0) {
       role = "gate";
     }
-    const stepTheme = themes[Math.floor((step * themes.length) / count)];
-    const suitable = sizes.filter(({ short, long }) =>
-      getDrawings({ short: short.min, long: long.min }, stepTheme).some(
-        ({ kind, sideCount }) => kind === role && (!isRing || sideCount > 1),
+    const isLast = index === count - 1;
+    const isOnWay = isRing || (index > 0 && !isLast);
+    // Loops need entrances that the main path leaves free.
+    const wayCount = (isOnWay ? 2 : 1) + (layout === "loops" && !isLast ? 1 : 0);
+    const stepTheme = themes[Math.floor((index * themes.length) / count)];
+    // Not every size has a gate or a final room with enough entrances. All other rooms can
+    // have any size.
+    const suitable = sizes.filter(({ min }) =>
+      getDrawings(min, stepTheme).some(
+        ({ kind, sideCount }) => kind === role && sideCount >= wayCount,
       ),
     );
     const options = suitable.length > 0 ? suitable : sizes;
@@ -161,12 +149,13 @@ const planMainPath = ({ rooms, theme, layout }, sizes, random) => {
       role === "final"
         ? random.pick(options.slice(0, FINAL_SIZES))
         : random.pick(options, ({ pathWeight }) => pathWeight);
-    const smallSizes = options.map(({ short, long }) => ({ short: short.min, long: long.min }));
+    // When a room does not fit, a smaller one often does.
+    const smallestFirst = options.map(({ min }) => min).reverse();
     return {
       role,
       theme: stepTheme,
-      size: pickSize(range, random),
-      smallSizes: smallSizes.reverse(),
+      wayCount,
+      sizes: [pickSize(range, random), ...smallestFirst],
     };
   });
 
@@ -175,14 +164,13 @@ const planMainPath = ({ rooms, theme, layout }, sizes, random) => {
   const direction = random.pick(DIRECTIONS);
   const { dx, dy } = direction;
   const tiles = steps.reduce(
-    (sum, { size }) => sum + (size.short + size.long) / 2 + HALLWAY_TILES,
+    (sum, { sizes: [{ short, long }] }) => sum + (short + long) / 2 + HALLWAY_TILES,
     0,
   );
   const scale = tiles / curveLength;
   const placed = steps.map((step, i) => {
     const share = i / (isRing ? count : Math.max(1, count - 1));
-    const { x, y } =
-      curve[distances.findLastIndex((other) => other <= share * curveLength + ROUNDING)];
+    const { x, y } = curve[distances.findIndex((other) => other >= share * curveLength - ROUNDING)];
     return {
       ...step,
       target: { x: round(scale * (x * dx - y * dy)), y: round(scale * (x * dy + y * dx)) },

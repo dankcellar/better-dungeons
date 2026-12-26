@@ -45,7 +45,7 @@
   "scripts": {
     "types": "tsc",
     "example": "node --input-type=module -e \"import { createDungeon } from 'better-dungeons'; console.log(createDungeon().grid.map((row) => row.map((tile) => '# .+o'[tile - 1]).join('')).join('\\n'))\"",
-    "build:docs": "esbuild docs/demo-entry.js --bundle --minify --outfile=docs/bundle.js",
+    "build:docs": "esbuild src/index.js --bundle --minify --global-name=betterDungeons --outfile=docs/bundle.js",
     "test": "npm run types && npm run example && npm run build:docs",
     "prepublishOnly": "npm test"
   },

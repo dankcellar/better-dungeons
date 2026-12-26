@@ -1,7 +1,16 @@
 /** @import { Point, Rectangle } from "../index.js" */
+/** @import { Direction } from "./types.js" */
+
+/** @type {Direction[]} */
+export const DIRECTIONS = [
+  { dx: 0, dy: -1 },
+  { dx: 0, dy: 1 },
+  { dx: -1, dy: 0 },
+  { dx: 1, dy: 0 },
+];
 
 // Size of the squares that a Space sorts its rectangles into.
-const CELL_SIZE = 24;
+const SQUARE_SIZE = 24;
 
 /**
  * Counts the tiles between two rectangles in the direction where they are further apart.
@@ -17,11 +26,30 @@ export const getSpacing = (a, b) =>
  * @param {Rectangle} rectangle
  * @returns {Point[]}
  */
-export const getTiles = ({ x, y, width, height }) =>
-  Array.from({ length: width * height }, (_, i) => ({
-    x: x + (i % width),
-    y: y + Math.floor(i / width),
-  }));
+export const getTiles = ({ x, y, width, height }) => {
+  const tiles = [];
+  for (let row = y; row < y + height; row += 1) {
+    for (let column = x; column < x + width; column += 1) {
+      tiles.push({ x: column, y: row });
+    }
+  }
+  return tiles;
+};
+
+/**
+ * @param {Rectangle} rectangle
+ * @returns {Point}
+ */
+export const getMiddle = ({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 });
+
+/**
+ * Measures the distance between two points. Math.hypot() is not used, because its last
+ * digits differ between browsers.
+ * @param {Point} a
+ * @param {Point} b
+ * @returns {number}
+ */
+export const getDistance = (a, b) => Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
 
 /**
  * Finds the smallest rectangle around others.
@@ -54,6 +82,17 @@ export const expand = ({ x, y, width, height }, tiles) => ({
 });
 
 /**
+ * Finds the tiles in front of an entrance, or in front of one side of another rectangle.
+ * @param {Rectangle & Direction} entrance
+ * @param {number} length - How far they go.
+ * @returns {Rectangle}
+ */
+export const getFront = ({ x, y, width, height, dx, dy }, length) =>
+  dx === 0
+    ? { x, y: dy > 0 ? y + height : y - length, width, height: length }
+    : { x: dx > 0 ? x + width : x - length, y, width: length, height };
+
+/**
  * Tells if a rectangle lies completely within another one.
  * @param {Rectangle} inner
  * @param {Rectangle} outer
@@ -69,7 +108,7 @@ export const isWithin = (inner, outer) =>
 export class Space {
   constructor() {
     /** @type {Map<string, Rectangle[]>} */
-    this.cells = new Map();
+    this.squares = new Map();
   }
 
   /**
@@ -78,13 +117,10 @@ export class Space {
    * @returns {string[]}
    */
   getKeys({ x, y, width, height }) {
+    const getSquare = (/** @type {number} */ tile) => Math.floor(tile / SQUARE_SIZE);
     const keys = [];
-    for (let row = Math.floor((y - 1) / CELL_SIZE); row * CELL_SIZE <= y + height; row += 1) {
-      for (
-        let column = Math.floor((x - 1) / CELL_SIZE);
-        column * CELL_SIZE <= x + width;
-        column += 1
-      ) {
+    for (let row = getSquare(y - 1); row <= getSquare(y + height); row += 1) {
+      for (let column = getSquare(x - 1); column <= getSquare(x + width); column += 1) {
         keys.push(`${column},${row}`);
       }
     }
@@ -94,7 +130,7 @@ export class Space {
   /** @param {Rectangle} rectangle - The floor of a room or a part of a hallway. */
   add(rectangle) {
     this.getKeys(rectangle).forEach((key) => {
-      this.cells.set(key, [...(this.cells.get(key) ?? []), rectangle]);
+      this.squares.set(key, [...(this.squares.get(key) ?? []), rectangle]);
     });
   }
 
@@ -105,7 +141,7 @@ export class Space {
    */
   isFree(rectangle) {
     return this.getKeys(rectangle).every((key) =>
-      (this.cells.get(key) ?? []).every((other) => getSpacing(rectangle, other) >= 1),
+      (this.squares.get(key) ?? []).every((other) => getSpacing(rectangle, other) >= 1),
     );
   }
 }
