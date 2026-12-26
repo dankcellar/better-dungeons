@@ -367,7 +367,9 @@ class Planner {
    */
   addSideRoom(size, isLoop, tried = new Set()) {
     const spots = this.getSpots();
-    const waysOut = spots.filter(({ from }) => from !== undefined && this.isWayOut(from)).length;
+    const waysOut = spots.filter(
+      ({ parent, from }) => parent !== this.end && from !== undefined && this.isWayOut(from),
+    ).length;
     const left = this.settings.rooms - this.rooms.length;
     const isWayOutNeeded = waysOut < Math.min(MIN_WAYS_OUT, left - 1);
     const untried = spots.filter(({ from, part }) => !tried.has(from ?? part));
@@ -402,6 +404,12 @@ class Planner {
           return false;
         }
         this.addRoom(place, parent.step, spot, second);
+        if (spot.from !== undefined && spot.parent === this.end) {
+          // The dungeon ends here, so nothing else leads on from a room behind the final one.
+          this.rooms[this.rooms.length - 1].entrances.forEach((other) => {
+            other.isUsed = true;
+          });
+        }
         return true;
       });
     });

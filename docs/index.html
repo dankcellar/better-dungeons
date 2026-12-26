@@ -23,7 +23,6 @@
         --room: #b3d8ee;
         --hallway: #5f9a6f;
         --door: #b4460f;
-        --walkable: #e8e8d6;
       }
 
       * {
@@ -173,11 +172,6 @@
         cursor: pointer;
       }
 
-      .generate[aria-disabled="true"] {
-        opacity: 0.7;
-        cursor: not-allowed;
-      }
-
       .status-wrap {
         margin-top: 0.9rem;
         padding: 0.75rem;
@@ -197,6 +191,26 @@
         min-height: 1.3em;
         font-size: 0.82rem;
         color: var(--muted);
+      }
+
+      #code {
+        margin: 0.6rem 0 0;
+        padding: 0.55rem 0.65rem;
+        border-radius: 8px;
+        background: #f1ebdc;
+        font-size: 0.78rem;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+
+      #code:empty {
+        display: none;
+      }
+
+      .pair {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.6rem;
       }
 
       #generation-progress {
@@ -246,7 +260,6 @@
       canvas {
         display: block;
         scroll-margin-top: 2rem;
-        width: 100%;
         max-width: 100%;
         height: auto;
         border-radius: 10px;
@@ -299,8 +312,8 @@
         <span class="kicker">Procedural Generation Preview</span>
         <h1>Better Dungeons Demo</h1>
         <p class="subtitle">
-          Tune the generator, watch each phase complete in real time, and
-          inspect how rooms and hallways emerge.
+          Choose how many rooms you want, how large they can be and how the
+          dungeon leads, and watch it grow room by room.
         </p>
       </section>
 
@@ -320,40 +333,58 @@
             </div>
 
             <div class="row">
-              <label for="wall-density-input">Wall Density (0 to 1)</label>
+              <label for="rooms-input">Rooms</label>
               <input
                 type="number"
-                id="wall-density-input"
-                min="0"
-                max="1"
-                step="any"
-                value="0.3"
+                id="rooms-input"
+                min="1"
+                step="1"
+                value="30"
                 required
               />
             </div>
 
-            <div class="row">
-              <label for="min-length-input">Min Room Length</label>
-              <input
-                type="number"
-                id="min-length-input"
-                min="1"
-                step="1"
-                value="5"
-                required
-              />
+            <div class="pair">
+              <div class="row">
+                <label for="min-size-input">Min Room Size</label>
+                <input
+                  type="number"
+                  id="min-size-input"
+                  min="5"
+                  step="1"
+                  value="5"
+                  required
+                />
+              </div>
+
+              <div class="row">
+                <label for="max-size-input">Max Room Size</label>
+                <input
+                  type="number"
+                  id="max-size-input"
+                  min="5"
+                  step="1"
+                  value="21"
+                  required
+                />
+              </div>
             </div>
 
             <div class="row">
-              <label for="min-width-input">Min Room Width</label>
-              <input
-                type="number"
-                id="min-width-input"
-                min="1"
-                step="1"
-                value="5"
-                required
-              />
+              <label for="layout-input">Layout</label>
+              <select id="layout-input">
+                <option value="path">Path from start to end</option>
+                <option value="loops">Path with loops</option>
+                <option value="ring">Ring back to the start</option>
+              </select>
+            </div>
+
+            <div class="row">
+              <label for="theme-input">Theme</label>
+              <select id="theme-input">
+                <option value="mixed">Mix of themes</option>
+                <option value="plain">Plain rooms of any size</option>
+              </select>
             </div>
 
             <div class="row">
@@ -361,20 +392,8 @@
               <input
                 type="text"
                 id="seed-input"
-                placeholder="Leave blank for current time"
+                placeholder="Leave blank for a random one"
               />
-            </div>
-
-            <label class="check">
-              <input type="checkbox" id="premade-rooms-input" checked />
-              Use pre-made rooms
-            </label>
-
-            <div class="row">
-              <label for="theme-input">Theme of the pre-made rooms</label>
-              <select id="theme-input">
-                <option value="">Mix of themes</option>
-              </select>
             </div>
 
             <label class="check">
@@ -388,7 +407,7 @@
           </form>
 
           <div class="status-wrap">
-            <p id="status" role="status">Generate a 100 by 100 dungeon</p>
+            <p id="status" role="status">Generate a dungeon</p>
             <progress
               id="generation-progress"
               aria-label="Generation progress"
@@ -396,16 +415,10 @@
               value="0"
             ></progress>
             <p id="step-text"></p>
+            <pre id="code"></pre>
           </div>
 
           <div class="legend" role="group" aria-label="Tile legend">
-            <div class="swatch">
-              <span
-                class="swatch-box"
-                style="background: var(--walkable)"
-              ></span
-              >Walkable
-            </div>
             <div class="swatch">
               <span class="swatch-box" style="background: var(--wall)"></span
               >Wall
@@ -445,26 +458,20 @@
       </section>
     </main>
     <script src="bundle.js"></script>
-    <script type="text/javascript">
-      const width = 100;
-      const height = 100;
+    <script>
+      const { createDungeon, createDungeonSteps, THEMES, TILES } = window.betterDungeons;
+
       const tileSize = 16;
       const WALL_COLOR = "#2f4f4f";
       const ROOM_COLOR = "#b3d8ee";
-      // Color per tile value: walkable, wall, room, hallway, door, and the floor
-      // around a column.
-      const TILE_COLORS = [
-        "#e8e8d6",
-        WALL_COLOR,
-        ROOM_COLOR,
-        "#5f9a6f",
-        "#b4460f",
-        ROOM_COLOR,
-      ];
-      const DOOR = 4;
-      const COLUMN = 5;
-      // Color of pre-made rooms per theme.
+      const TILE_COLORS = {
+        [TILES.WALL]: WALL_COLOR,
+        [TILES.HALLWAY]: "#5f9a6f",
+        [TILES.DOOR]: "#b4460f",
+      };
+      // Color of the rooms per theme.
       const THEME_COLORS = {
+        plain: ROOM_COLOR,
         castle: "#cdb8ea",
         garrison: "#f0a99b",
         crypt: "#b9c3cc",
@@ -479,21 +486,19 @@
       const ROOM_NAME_HINT = "Point at a room to see its name.";
 
       const canvas = document.getElementById("canvas");
-      canvas.width = width * tileSize;
-      canvas.height = height * tileSize;
       const context = canvas.getContext("2d");
 
       const controls = document.getElementById("controls");
       const statusText = document.getElementById("status");
       const stepText = document.getElementById("step-text");
-      const btnGenerate = document.getElementById("btn-generate");
+      const codeText = document.getElementById("code");
       const speedSlider = document.getElementById("speed-slider");
-      const wallDensityInput = document.getElementById("wall-density-input");
-      const minLengthInput = document.getElementById("min-length-input");
-      const minWidthInput = document.getElementById("min-width-input");
-      const seedInput = document.getElementById("seed-input");
-      const premadeRoomsInput = document.getElementById("premade-rooms-input");
+      const roomsInput = document.getElementById("rooms-input");
+      const minSizeInput = document.getElementById("min-size-input");
+      const maxSizeInput = document.getElementById("max-size-input");
+      const layoutInput = document.getElementById("layout-input");
       const themeInput = document.getElementById("theme-input");
+      const seedInput = document.getElementById("seed-input");
       const mainPathInput = document.getElementById("main-path-input");
       const roomNameText = document.getElementById("room-name");
       const roomList = document.getElementById("room-list");
@@ -501,77 +506,37 @@
       const roomSwatch = document.getElementById("room-swatch");
       const progressBar = document.getElementById("generation-progress");
 
-      let isGenerating = false;
-      // The finished dungeon on the canvas, or null while one is generated.
+      // The finished dungeon on the canvas, or null while one is shown step by step.
       let shownDungeon = null;
+      // Timer of the next step.
+      let timer = 0;
 
       /**
        * Finds the room on a tile.
-       * @param {Object} dungeon - The dungeon state.
+       * @param {Object} dungeon - The dungeon.
        * @param {number} x - The x coordinate.
        * @param {number} y - The y coordinate.
-       * @returns {number} The index of the room, or -1.
+       * @returns {Object | undefined} The room, if there is one.
        */
-      const getRoomAt = ({ grid, roomIndexes }, x, y) => {
+      const getRoomAt = ({ grid, roomIndexes, rooms }, x, y) => {
         // A column belongs to no room, but there is always floor next to it.
-        const isColumn = grid[y]?.[x] === COLUMN;
-        return roomIndexes[y]?.[isColumn ? x - 1 : x] ?? -1;
+        const isColumn = grid[y]?.[x] === TILES.COLUMN;
+        return rooms[roomIndexes[y]?.[isColumn ? x - 1 : x]];
       };
 
       /**
-       * Returns the user-facing stage label for an upcoming generator step.
-       * @param {number} upcomingStep - One-based step number that will run next.
-       * @param {number} passes - Total smoothing pass count.
-       * @returns {string} Human-readable phase text.
-       */
-      const getStageLabel = (upcomingStep, passes) => {
-        if (upcomingStep === 1) {
-          return "Seeding cave";
-        }
-
-        const caveSmoothEnd = passes + 1;
-        if (upcomingStep <= caveSmoothEnd) {
-          const smoothIndex = upcomingStep - 1;
-          return `Smoothing cave ${smoothIndex}/${passes}`;
-        }
-
-        if (upcomingStep === caveSmoothEnd + 1) {
-          return "Finding rooms and carving hallways";
-        }
-
-        const roomSmoothIndex = upcomingStep - caveSmoothEnd - 1;
-        return `Smoothing around rooms ${roomSmoothIndex}/${passes}`;
-      };
-
-      /**
-       * Renders the step text and progress for the upcoming generation step.
-       * @param {number} completedSteps - Number of completed yielded steps.
-       * @param {number} totalSteps - Expected number of yielded steps.
-       * @param {number} passes - Total smoothing pass count.
-       */
-      const renderProgress = (completedSteps, totalSteps, passes) => {
-        const nextStep = Math.min(completedSteps + 1, totalSteps);
-        stepText.textContent = `${getStageLabel(nextStep, passes)} (${completedSteps}/${totalSteps})`;
-        progressBar.max = totalSteps;
-        progressBar.value = completedSteps;
-      };
-
-      /**
-       * Draws the dungeon grid onto the canvas.
-       * @param {Object} dungeon - The dungeon state.
+       * Draws the grid of a dungeon onto the canvas.
+       * @param {Object} dungeon - The dungeon.
        */
       const drawDungeon = (dungeon) => {
         dungeon.grid.forEach((row, y) => {
           row.forEach((tile, x) => {
             const left = x * tileSize;
             const top = y * tileSize;
-            const theme = dungeon.roomThemes[getRoomAt(dungeon, x, y)];
             context.fillStyle =
-              tile === DOOR
-                ? TILE_COLORS[tile]
-                : (THEME_COLORS[theme] ?? TILE_COLORS[tile]);
+              TILE_COLORS[tile] ?? THEME_COLORS[getRoomAt(dungeon, x, y).theme];
             context.fillRect(left, top, tileSize, tileSize);
-            if (tile === COLUMN) {
+            if (tile === TILES.COLUMN) {
               const radius = tileSize / 2;
               context.fillStyle = WALL_COLOR;
               context.beginPath();
@@ -590,17 +555,16 @@
        * @returns {Array<{x: number, y: number}>} The tiles from the second room back
        *   to the first.
        */
-      const findWay = (dungeon, from, to) => {
-        const start = dungeon.roomCenters[from];
-        const end = dungeon.roomCenters[to];
+      const findWay = ({ width, grid, rooms, roomIndexes }, from, to) => {
+        const start = rooms[from].center;
+        const end = rooms[to].center;
         const previous = new Map([[start.y * width + start.x, null]]);
         const tiles = [start];
         // The list grows while it is read, until it holds the end.
-        for (let i = 0; i < tiles.length; i += 1) {
-          const { x, y } = tiles[i];
+        for (const { x, y } of tiles) {
           if (x === end.x && y === end.y) {
             const way = [];
-            for (let tile = tiles[i]; tile; tile = previous.get(tile.y * width + tile.x)) {
+            for (let tile = end; tile; tile = previous.get(tile.y * width + tile.x)) {
               way.push(tile);
             }
             return way;
@@ -612,11 +576,11 @@
             { x, y: y - 1 },
           ].forEach((next) => {
             const key = next.y * width + next.x;
-            const room = dungeon.roomIndexes[next.y][next.x];
-            const isOnWay = room === -1 || room === from || room === to;
-            const isOpen = [2, 3, DOOR].includes(dungeon.grid[next.y][next.x]);
+            const tile = grid[next.y][next.x];
+            const isOpen = tile !== TILES.WALL && tile !== TILES.COLUMN;
+            const isOnWay = [-1, from, to].includes(roomIndexes[next.y][next.x]);
             if (isOpen && isOnWay && !previous.has(key)) {
-              previous.set(key, tiles[i]);
+              previous.set(key, { x, y });
               tiles.push(next);
             }
           });
@@ -625,14 +589,11 @@
       };
 
       /**
-       * Draws the main path as a line from the first to the last room.
+       * Draws the main path as a line, and marks the start and the end.
        * @param {Object} dungeon - The finished dungeon.
        */
       const drawMainPath = (dungeon) => {
-        const { mainPath, roomCenters } = dungeon;
-        if (mainPath.length === 0) {
-          return;
-        }
+        const { mainPath, rooms, start, end, options } = dungeon;
         const toPixel = (tile) => (tile + 0.5) * tileSize;
         // On a small screen the canvas is scaled down, so everything is drawn larger.
         const scale = canvas.width / canvas.clientWidth;
@@ -642,8 +603,10 @@
         context.lineJoin = "round";
         context.setLineDash([tileSize * 0.75, tileSize / 2]);
         context.beginPath();
-        mainPath.slice(1).forEach((room, step) => {
-          findWay(dungeon, room, mainPath[step]).forEach(({ x, y }, i) => {
+        // A ring leads back to the start.
+        const stops = options.layout === "ring" ? [...mainPath, start] : mainPath;
+        stops.slice(1).forEach((room, step) => {
+          findWay(dungeon, room, stops[step]).forEach(({ x, y }, i) => {
             const draw = i === 0 ? "moveTo" : "lineTo";
             context[draw](toPixel(x), toPixel(y));
           });
@@ -652,7 +615,7 @@
         context.setLineDash([]);
 
         const drawMark = (room, text) => {
-          const { x, y } = roomCenters[room];
+          const { x, y } = rooms[room].center;
           context.beginPath();
           context.arc(toPixel(x), toPixel(y), markSize * 0.8, 0, 2 * Math.PI);
           context.fillStyle = PATH_COLOR;
@@ -663,9 +626,9 @@
           context.textBaseline = "middle";
           context.fillText(text, toPixel(x), toPixel(y));
         };
-        drawMark(mainPath[0], "A");
-        if (mainPath.length > 1) {
-          drawMark(mainPath[mainPath.length - 1], "B");
+        drawMark(start, "A");
+        if (end !== start) {
+          drawMark(end, "B");
         }
       };
 
@@ -681,6 +644,13 @@
       };
 
       /**
+       * Returns the user-facing name of a theme.
+       * @param {string} theme - The theme.
+       * @returns {string} The name with a capital letter.
+       */
+      const getThemeLabel = (theme) => theme[0].toUpperCase() + theme.slice(1);
+
+      /**
        * Shows the names and themes of all pre-made rooms on the map.
        * @param {Object | null} dungeon - The finished dungeon, or null for none.
        */
@@ -688,7 +658,7 @@
         shownDungeon = dungeon;
         themeLegend.textContent = "";
         roomList.textContent = "";
-        const hasNames = (dungeon?.roomNames ?? []).some((name) => name !== null);
+        const hasNames = dungeon !== null && dungeon.options.theme !== "plain";
         roomNameText.textContent = hasNames ? ROOM_NAME_HINT : "";
         // Pre-made rooms have the color of their theme instead.
         roomSwatch.style.display = hasNames ? "none" : "";
@@ -696,14 +666,14 @@
           return;
         }
 
-        const { mainPath, roomNames, roomThemes } = dungeon;
+        const { mainPath, rooms } = dungeon;
         const addText = (text) => {
           const paragraph = document.createElement("p");
           paragraph.textContent = text;
           roomList.append(paragraph);
         };
-        addText(`Main path: ${mainPath.map((room) => roomNames[room]).join(" → ")}.`);
-        [...new Set(roomThemes)].forEach((theme) => {
+        addText(`Main path: ${mainPath.map((room) => rooms[room].name).join(" → ")}.`);
+        [...new Set(rooms.map(({ theme }) => theme))].forEach((theme) => {
           const swatch = document.createElement("div");
           const box = document.createElement("span");
           swatch.className = "swatch";
@@ -711,23 +681,15 @@
           box.style.background = THEME_COLORS[theme];
           swatch.append(box, getThemeLabel(theme));
           themeLegend.append(swatch);
-          const names = roomNames.filter(
-            (_, room) => roomThemes[room] === theme && !mainPath.includes(room),
-          );
+          const names = rooms
+            .filter((room, index) => room.theme === theme && !mainPath.includes(index))
+            .map(({ name }) => name);
           if (names.length > 0) {
             // A name can be on the map more than once.
-            const uniqueNames = [...new Set(names)];
-            addText(`${getThemeLabel(theme)}: ${uniqueNames.join(", ")}.`);
+            addText(`${getThemeLabel(theme)}: ${[...new Set(names)].join(", ")}.`);
           }
         });
       };
-
-      /**
-       * Returns the user-facing name of a theme.
-       * @param {string} theme - The theme.
-       * @returns {string} The name with a capital letter.
-       */
-      const getThemeLabel = (theme) => theme[0].toUpperCase() + theme.slice(1);
 
       /**
        * Shows the name and theme of the room under the pointer.
@@ -738,152 +700,96 @@
           return;
         }
         const map = canvas.getBoundingClientRect();
-        const x = Math.floor(((clientX - map.left) / map.width) * width);
-        const y = Math.floor(((clientY - map.top) / map.height) * height);
+        const x = Math.floor(((clientX - map.left) / map.width) * shownDungeon.width);
+        const y = Math.floor(((clientY - map.top) / map.height) * shownDungeon.height);
         const room = getRoomAt(shownDungeon, x, y);
         roomNameText.textContent =
-          room === -1
-            ? ROOM_NAME_HINT
-            : `${shownDungeon.roomNames[room]} (${getThemeLabel(shownDungeon.roomThemes[room])})`;
+          room === undefined ? ROOM_NAME_HINT : `${room.name} (${getThemeLabel(room.theme)})`;
       };
 
       /**
        * Scrolls to the map when most of it is off-screen, as on a phone.
        */
       const showCanvas = () => {
-        const { top, bottom, height: canvasHeight } =
-          canvas.getBoundingClientRect();
+        const { top, bottom, height } = canvas.getBoundingClientRect();
         const visible = Math.min(bottom, window.innerHeight) - Math.max(top, 0);
-        if (visible < canvasHeight / 2) {
-          const fits = canvasHeight <= window.innerHeight;
-          canvas.scrollIntoView({ block: fits ? "end" : "start" });
+        if (visible < height / 2) {
+          canvas.scrollIntoView({ block: height <= window.innerHeight ? "end" : "start" });
         }
       };
 
       /**
-       * Ends the current run and shows its outcome.
-       * @param {string} message - Text for the status line.
+       * Writes the call that creates a dungeon.
+       * @param {Object} options - The options of the dungeon.
+       * @returns {string}
        */
-      const endRun = (message) => {
-        statusText.textContent = message;
-        stepText.textContent = "";
-        btnGenerate.removeAttribute("aria-disabled");
-        isGenerating = false;
+      const getCode = (options) => {
+        const lines = Object.entries(options).map(
+          ([name, value]) => `  ${name}: ${JSON.stringify(value)},`,
+        );
+        return ["createDungeon({", ...lines, "});"].join("\n");
       };
 
       /**
-       * Handles the generation process step-by-step.
+       * Shows a dungeon room by room.
+       * @param {Object} dungeon - The finished dungeon.
+       */
+      const play = (dungeon) => {
+        const steps = createDungeonSteps(dungeon.options);
+        const showStep = () => {
+          const step = steps.next().value;
+          const count = step.rooms.length;
+          const { name } = step.rooms[count - 1];
+          progressBar.value = count;
+          if (count < dungeon.rooms.length) {
+            stepText.textContent = `Room ${count}/${dungeon.rooms.length}${name ? `: ${name}` : ""}`;
+            drawDungeon(step);
+            timer = setTimeout(showStep, 500 - speedSlider.valueAsNumber * 5);
+          } else {
+            stepText.textContent = "";
+            drawFinishedDungeon(dungeon);
+            showRoomNames(dungeon);
+          }
+        };
+        showStep();
+      };
+
+      /**
+       * Creates a dungeon with the options of the form and shows it.
        */
       const generate = () => {
-        if (isGenerating) {
-          return;
-        }
-        isGenerating = true;
-        // Not the disabled attribute, which would take keyboard focus away.
-        btnGenerate.setAttribute("aria-disabled", "true");
-        statusText.textContent = `Generating a ${width} by ${height} dungeon`;
+        clearTimeout(timer);
         showRoomNames(null);
-        showCanvas();
-
-        const typedSeed = seedInput.value.trim();
-        const seed = typedSeed === "" ? Date.now().toString() : typedSeed;
-        const passes = Math.floor((Math.sqrt(width) * Math.sqrt(height)) / 2);
-        const totalSteps = passes * 2 + 2;
-        let generator = null;
-        let completedSteps = 0;
-        let generationTime = 0;
-        let drawnGrid = null;
-
-        /**
-         * Runs one generator step and adds its duration to the total.
-         * @returns {{done: boolean, value: Object}} The generator result.
-         */
-        const nextResult = () => {
+        stepText.textContent = "";
+        codeText.textContent = "";
+        progressBar.value = 0;
+        try {
           const startedAt = performance.now();
-          const result = generator.next();
-          generationTime += performance.now() - startedAt;
-          return result;
-        };
-
-        const finishGeneration = (dungeon) => {
-          drawFinishedDungeon(dungeon);
-          showRoomNames(dungeon);
-          progressBar.max = totalSteps;
-          progressBar.value = totalSteps;
-          const roomCount = dungeon.rooms.length;
-          const summary =
-            roomCount === 0
-              ? "No room of this size fits, so the map is all wall. Try smaller rooms or less wall."
-              : `${roomCount} ${roomCount === 1 ? "room" : "rooms"} generated in ${Math.round(generationTime)} ms.`;
-          endRun(`${summary} Seed: ${seed}`);
-        };
-
-        const runStep = () => {
-          let result = nextResult();
-          // Settled smoothing steps yield the same grid again, so skip them.
-          while (!result.done && result.value.grid === drawnGrid) {
-            completedSteps += 1;
-            result = nextResult();
-          }
-
-          if (result.done) {
-            finishGeneration(result.value);
-            return;
-          }
-
-          completedSteps += 1;
-          drawnGrid = result.value.grid;
-          drawDungeon(result.value);
-          queueNextStep();
-        };
-
-        /**
-         * Runs a function, and reports any error instead of leaving the page stuck.
-         * @param {Function} run - The function to run.
-         */
-        const runSafely = (run) => {
-          try {
-            run();
-          } catch (error) {
-            endRun(`Generation failed: ${error.message}`);
-          }
-        };
-
-        const queueNextStep = () => {
-          renderProgress(completedSteps, totalSteps, passes);
-          const delay = Math.max(0, 500 - speedSlider.valueAsNumber * 5);
-          requestAnimationFrame(() => {
-            setTimeout(() => runSafely(runStep), delay);
+          const dungeon = createDungeon({
+            rooms: roomsInput.valueAsNumber,
+            minRoomSize: minSizeInput.valueAsNumber,
+            maxRoomSize: maxSizeInput.valueAsNumber,
+            layout: layoutInput.value,
+            theme: themeInput.value,
+            seed: seedInput.value.trim() || undefined,
           });
-        };
-
-        runSafely(() => {
-          generator = window.createDungeonSteps(
-            width,
-            height,
-            wallDensityInput.valueAsNumber,
-            minWidthInput.valueAsNumber,
-            minLengthInput.valueAsNumber,
-            seed,
-            {
-              premadeRooms: premadeRoomsInput.checked,
-              theme: themeInput.value || null,
-            },
-          );
-          queueNextStep();
-        });
+          const time = Math.round(performance.now() - startedAt);
+          const { width, height, rooms, options } = dungeon;
+          const roomCount = `${rooms.length} ${rooms.length === 1 ? "room" : "rooms"}`;
+          statusText.textContent = `${roomCount} on ${width} by ${height} tiles, generated in ${time} ms.`;
+          codeText.textContent = getCode(options);
+          canvas.width = width * tileSize;
+          canvas.height = height * tileSize;
+          progressBar.max = rooms.length;
+          play(dungeon);
+        } catch (error) {
+          statusText.textContent = error.message;
+        }
       };
 
-      Object.keys(THEME_COLORS).forEach((theme) => {
+      THEMES.forEach((theme) => {
         themeInput.add(new Option(getThemeLabel(theme), theme));
       });
-      // Only pre-made rooms have a theme.
-      const updateThemeInput = () => {
-        themeInput.disabled = !premadeRoomsInput.checked;
-      };
-      premadeRoomsInput.addEventListener("change", updateThemeInput);
-      // A browser can restore the state of the form when it goes back to the page.
-      window.addEventListener("pageshow", updateThemeInput);
       mainPathInput.addEventListener("change", () => {
         if (shownDungeon !== null) {
           drawFinishedDungeon(shownDungeon);
@@ -895,7 +801,9 @@
       controls.addEventListener("submit", (event) => {
         event.preventDefault();
         generate();
+        showCanvas();
       });
+      generate();
     </script>
   </body>
 </html>

@@ -46,7 +46,7 @@ export interface Layout {
 
 /** An entrance on the map. */
 export interface OpenEntrance extends Entrance {
-  /** True when something leads to it. Otherwise it is a wall. */
+  /** True when something leads to it, or when nothing may lead to it. */
   isUsed: boolean;
 }
 

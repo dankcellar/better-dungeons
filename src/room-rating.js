@@ -48,10 +48,10 @@ const END_KINDS = ["cells", "living", "store", "vault"];
 
 // How much each reason counts. A name only repeats when all other rooms of its size that
 // suit the place are on the map, and then far away if possible. A room with entrances on
-// one side is a dead end, so it never lies on the way. The first room is a gate and the last one a final room, even
-// when it has another theme. They are never used anywhere else, unless there is no other
-// room of the size. A room of another theme is only used when the right theme has no
-// suitable room left.
+// only one side is a dead end, so it never lies on the way. The first room is a gate and
+// the last one a final room, even when it has another theme. They are never used anywhere
+// else, unless there is no other room of the size. A room of another theme is only used
+// when the right theme has no suitable room left.
 const POINTS = {
   REPEATED_NAME: -1000,
   REPEATED_NAME_NEARBY: -1e6,

@@ -7,35 +7,24 @@
 
 ## Public Surface To Protect
 
-- Default export: createDungeon.
-- Named export: createDungeonSteps.
-- Output object shape used by consumers:
-  - grid
-  - rooms
-  - roomNames
-  - roomThemes
-  - roomIndexes
-  - roomCenters
-  - connectedRooms
-  - paths
-  - mainPath
+- Named exports: createDungeon, createDungeonSteps, THEMES, LAYOUTS and TILES. There is no default export.
+- The options and the properties of a dungeon in index.d.ts.
+- A dungeon is plain data that survives JSON and structuredClone().
 
 ## Packaging Constraints
 
-- Keep package.json exports and files list aligned with actual shipped files.
-- Keep module type and entry points unchanged unless explicitly requested.
+- Everything that is published is listed under files in package.json. Check it with `npm pack --dry-run`.
+- types comes before default in exports.
 - Do not raise the Node engine constraint without need. npm silently installs the broken 3.1.1 on Node versions that a newer release excludes.
-- Keep better-dungeons.d.ts aligned with the exports and the output object.
 
 ## Release Safety Checklist
 
-- No accidental breaking rename in exported symbols.
-- README usage imports still valid.
-- LICENSE and metadata remain intact.
-- Docs references still point to existing behavior.
+- The version in package.json and package-lock.json is one that is not on npm yet.
+- CHANGELOG.md describes the version, with what to change for a major one.
+- `npm test` passes. It also runs before every `npm publish`.
 
 ## Versioning Guidance
 
-- Patch: internal behavior fixes with same API.
-- Minor: additive behavior or new options with backward compatibility.
+- Patch: fixes that keep the dungeon of every seed.
+- Minor: new options or properties, or new dungeons for the same seeds.
 - Major: breaking API or output contract changes.

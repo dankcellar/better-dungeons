@@ -26,7 +26,7 @@ const DEFAULTS = {
  */
 const checkNumber = (name, value, min) => {
   if (typeof value !== "number") {
-    throw new TypeError(`${name} must be a number, got ${String(value)}`);
+    throw new TypeError(`${name} must be a number, got ${String(value)} (${typeof value})`);
   }
   if (!Number.isSafeInteger(value) || value < min) {
     throw new RangeError(`${name} must be a whole number, ${min} or more, got ${value}`);
@@ -71,9 +71,9 @@ const getSettings = (options) => {
   checkNumber("maxRoomSize", maxRoomSize, minRoomSize);
   checkName("theme", theme, ["mixed", "plain", ...THEMES]);
   checkName("layout", layout, LAYOUTS);
-  checkNumber(`rooms for the layout ${layout}`, rooms, MIN_ROOMS[layout]);
+  checkNumber(`With the layout ${layout}, rooms`, rooms, MIN_ROOMS[layout]);
   if (typeof seed !== "string" && typeof seed !== "number") {
-    throw new TypeError(`seed must be a text or a number, got ${String(seed)}`);
+    throw new TypeError(`seed must be a string or a number, got ${String(seed)} (${typeof seed})`);
   }
   if (getSizes(settings).length === 0) {
     throw new RangeError(

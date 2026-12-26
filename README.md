@@ -1,25 +1,6 @@
 # better-dungeons
 
-Better dungeons is a fast seedable procedural dungeon generator that currently creates an open floor plan type of dungeon. To do this it first generates a cellular automata cave and begins to simulate life. Once finished, rectangular rooms are created within the cave to fit available space, then dedicated hallway carving runs to connect every room, and finally the leftover cave becomes wall. With the `premadeRooms` option, the cave is filled with [named, pre-made rooms](#pre-made-rooms) instead, which lead from a first room to a final one.
-
-Tile values in `dungeon.grid`, which is read as `grid[y][x]`:
-
-- `0`: open cave (only during generation steps, never in the finished dungeon)
-- `1`: wall
-- `2`: room
-- `3`: hallway (at least 2 tiles wide, except at the entrance of a [pre-made room](#pre-made-rooms))
-- `4`: door (only with [pre-made rooms](#pre-made-rooms))
-- `5`: support column, which is solid like a wall (only with [pre-made rooms](#pre-made-rooms))
-
-Rooms and hallways follow these rules:
-
-- `dungeon.roomIndexes` has the same shape as `dungeon.grid`. It holds the index into `dungeon.rooms` for every room tile and door, and `-1` everywhere else.
-- Every room is one connected area that fits at least the minimum room size. A hallway that crosses a room keeps the room's tiles as `2`, and its full route is still listed in `dungeon.paths`.
-- Hallways never walk through walls or cut corners. If two rooms have no open route between them, a tunnel is dug to join their caves. If the only open route is one tile wide somewhere, that spot is widened. Hallways between [pre-made rooms](#pre-made-rooms) take the cheapest way, which can also be a tunnel.
-- Room and hallway tiles never touch only at a corner. The few hallway tiles added to close such a gap are not part of any path.
-- `dungeon.mainPath` holds the indexes of the rooms on the main way through the dungeon, from the first room to the final one. Each room leads to the next one without crossing another room. In a dungeon without pre-made rooms, the way joins two rooms that are far apart.
-- `dungeon.roomCenters` holds the tile closest to the middle of each room. It is always inside that room and never a door.
-- If the cave has space for a room of the minimum size, the dungeon has at least one room. If not, `dungeon.rooms` is empty and the whole grid is wall.
+Better dungeons creates dungeons for games. You tell it how many rooms you want and how large they can be, and it builds a map around them: themed rooms with walls, doors and columns of their own, hallways that lead from entrance to entrance, and a way from a start to an end. The same seed always gives the same dungeon.
 
 Check out the [better-dungeons interactive demo](https://dankcellar.github.io/better-dungeons/)
 
@@ -33,94 +14,127 @@ npm install better-dungeons
 
 The package has no dependencies, includes TypeScript types, and runs in Node.js 18 or newer and in browsers. It is an ES module, so load it with `import`.
 
+Do you use version 5? The [changelog](CHANGELOG.md) shows what to change.
+
 ## Example
 
 ```js
-import { createWriteStream } from "fs";
-import createDungeon from "better-dungeons";
+import { createDungeon } from "better-dungeons";
 
-const dungeon = createDungeon(100, 100, 0.3, 5, 5, Date.now().toString());
-const file = createWriteStream("dungeon.txt");
-dungeon.grid.forEach(cell => {
-  file.write(cell.join(",") + "\n");
-});
-file.end();
+const dungeon = createDungeon({ rooms: 12, theme: "crypt", seed: "my seed" });
+
+// Print the map.
+const symbols = { 1: "#", 2: " ", 3: ".", 4: "+", 5: "o" };
+console.log(dungeon.grid.map((row) => row.map((tile) => symbols[tile]).join("")).join("\n"));
+
+// Name the rooms on the way from the start to the end.
+console.log(dungeon.mainPath.map((room) => dungeon.rooms[room].name));
 ```
 
-## API
+## Options
 
-`createDungeon(gridWidth, gridLength, percentWalls, minRoomWidth, minRoomLength, seed, options)` returns the finished dungeon.
+`createDungeon(options)` returns a finished dungeon. Every option can be left out.
 
-| Argument | Value |
+| Option | Default | Value |
+| --- | --- | --- |
+| `rooms` | `20` | Number of rooms. The dungeon always has exactly this many |
+| `minRoomSize` | `5` | The shortest side that a room can have, 5 or more tiles |
+| `maxRoomSize` | `21` | The longest side that a room can have, in tiles |
+| `theme` | `"mixed"` | The [style of the rooms](#themes): `"mixed"`, `"plain"` or a single theme |
+| `layout` | `"path"` | The [way the dungeon leads](#layouts): `"path"`, `"loops"` or `"ring"` |
+| `seed` | random | Any string or number |
+
+There is no option for the size of the map. It is always as large as its rooms and hallways need, and about as wide as it is high when there are many rooms. An option with an unknown name or a wrong value throws an error that says what is allowed.
+
+### Layouts
+
+- `path` leads from a start to an end, with other rooms on the side. There is only one way to every room.
+- `loops` also leads from a start to an end, but some hallways lead around, so there is more than one way. There is about one loop for every 8 rooms, and always at least one. It needs at least 4 rooms.
+- `ring` leads all the way round and back to the start, with the end about halfway. It needs at least 3 rooms.
+
+### Themes
+
+There are 1,228 pre-made rooms in 8 themes: `castle`, `garrison`, `crypt`, `temple`, `arcane`, `depths`, `wilds` and `rogues`. Each room is the floor plan of a real place, such as a throne room, a cell block, a cloister or a mine.
+
+- `mixed` divides the map into areas, and each one has its own theme. The themes change in steps that make sense, for example from the wilds to a crypt to a temple.
+- The name of a theme gives every room that theme.
+- `plain` has simple rooms without names, doors and columns.
+
+### Room sizes
+
+The sides of pre-made rooms are 5, 8, 13 or 21 tiles without the outer wall, and the largest room is 13 by 21. `minRoomSize` and `maxRoomSize` choose which of them are used. Every theme has rooms of every size, so with `theme: "crypt"`, `maxRoomSize: 8` makes a tight maze of small chambers, and `minRoomSize: 13` a crypt with only grand halls.
+
+Plain rooms can have any size, so with `theme: "plain"` you can also choose sides of 40 tiles.
+
+## The dungeon
+
+A dungeon is plain data, so you can save it as JSON or send it to a worker.
+
+| Property | Value |
 | --- | --- |
-| `gridWidth`, `gridLength` | Whole number of tiles, 0 or more |
-| `percentWalls` | Chance for a tile to start as a wall, from `0` to `1` |
-| `minRoomWidth`, `minRoomLength` | Smallest room size, 0 or more. Fractions are rounded up |
-| `seed` | Any string or number. The same arguments and seed always give the same dungeon, also when the seed is left out |
-| `options` | Optional object. `{ premadeRooms: true }` uses [pre-made rooms](#pre-made-rooms), which are off by default. `{ theme: "crypt" }` uses them with [a single theme](#a-single-theme) |
+| `grid` | The [tiles](#tiles), read as `grid[y][x]` |
+| `width`, `height` | Size of the grid |
+| `rooms` | All [rooms](#rooms) |
+| `hallways` | All hallways, each with the indexes of its `rooms` and its `tiles` |
+| `mainPath` | Indexes of the rooms on the way from the start to the end. In a ring, the way goes on from the end and back to the start |
+| `start`, `end` | Index of the first and the final room |
+| `roomIndexes` | The index of the room for every tile, or `-1`. Read as `roomIndexes[y][x]` |
+| `options` | All options with their values, also the seed. `createDungeon(dungeon.options)` creates the same dungeon again |
 
-Numbers can also be passed as numeric strings. A missing or out-of-range number throws an error that names the argument, and so does an option with a wrong value. To use `options` without a seed, pass `undefined` as the seed.
+### Tiles
 
-`createDungeonSteps` takes the same arguments and returns a generator that runs one step at a time, for example to animate the generation:
+`TILES` has these values under the names `WALL`, `ROOM`, `HALLWAY`, `DOOR` and `COLUMN`.
+
+- `1`: wall
+- `2`: room
+- `3`: hallway
+- `4`: door, which belongs to a room
+- `5`: support column, which is solid like a wall
+
+### Rooms
+
+| Property | Value |
+| --- | --- |
+| `name` | Name of a pre-made room, such as `"Banquet Hall"` |
+| `theme` | Theme of the room |
+| `kind` | What a pre-made room is for, such as `"kitchen"`, `"guard"` or `"tomb"` |
+| `x`, `y`, `width`, `height` | The floor without the outer wall |
+| `center` | The room tile closest to the middle, for example to put a player or a monster on |
+| `tiles` | All tiles that you can walk on, with the doors |
+
+Plain rooms have the name and kind `null`.
+
+## Room by room
+
+`createDungeonSteps` takes the same options and yields a dungeon for every room that is added, for example to animate it. The last one is finished.
 
 ```js
 import { createDungeonSteps } from "better-dungeons";
 
-const steps = createDungeonSteps(100, 100, 0.3, 5, 5, "my seed");
-let step = steps.next();
-while (!step.done) {
-  draw(step.value.grid);
-  step = steps.next();
+for (const dungeon of createDungeonSteps({ rooms: 12, seed: "my seed" })) {
+  draw(dungeon.grid);
 }
-draw(step.value.grid);
 ```
 
-Every step yields the same dungeon object. To keep a history, store `step.value.grid`, because a grid is never changed after it was yielded. The finished dungeon is the return value, so a `for...of` loop does not see it.
+## What you can rely on
 
-## Pre-made rooms
+- You can walk from every room to every other room, and nothing is only connected at a corner.
+- A hallway leads from entrance to entrance. It is 2 or 3 tiles wide, lies in the middle of an entrance where possible, and has at most two corners. Only the opening in the wall of a room can be a single tile wide.
+- Hallways never cross each other or a room. A small room can open to the side of a hallway, or share a wall and a doorway with a room that it belongs to, such as a treasure vault behind a throne room.
+- The first room is at the edge of the map. It is a gate, a pier or the mouth of a cave, and the final room is a place such as a throne room or a dragon's lair. If the theme has none in the sizes that you chose, another room takes its place. Apart from a ring, no hallway leads on from the final room.
+- A name only repeats when all other rooms of its size that suit the place are on the map already.
+- A door is left out when another door is close by at the same hallway, because that looks like an airlock.
 
-```js
-const dungeon = createDungeon(100, 100, 0.3, 5, 5, "my seed", { premadeRooms: true });
-dungeon.mainPath.map((room) => dungeon.roomNames[room]); // for example ["Drawbridge Pit", ..., "Behind Three Veils"]
-```
+## How it works
 
-The cave is filled with rooms from a set of 1,228 drawings in 8 themes: castle, garrison, crypt, temple, arcane, depths, wilds and rogues. Each one is the floor plan of a real place, such as a throne room, a cell block, a cloister or a mine. It brings its own walls, columns, doors and entrances, and hallways lead from entrance to entrance.
+1. A curve is planned for the main path: waves from one side of the map to the other, or a ring. Its length depends on the number of rooms and their sizes.
+2. The rooms of the main path are placed along the curve. Each one is chosen, turned and mirrored so that a short hallway leads to it.
+3. The other rooms are placed beside them, from the largest to the smallest. The space that they can use only grows when no place is left, which keeps the map compact.
+4. Rooms and hallways are drawn into a grid that fits exactly around them.
 
-The rooms are chosen to form one place that you can walk through:
+## Adding a room
 
-- **Main path:** you arrive at the edge of the map, for example at a gatehouse, a pier or the mouth of a cave. From there the main path leads to the final room far away, such as a throne room or a dragon's lair. Its hallways are 3 tiles wide where there is space, so it stands out from the side hallways. No hallway leads on from the final room, but side rooms such as a treasure vault can lie behind it. On a small map, or with a high wall density, there may be no space for a gate or a final room. Then another room takes its place.
-- **Areas:** most rooms next to each other share a theme, and `dungeon.roomThemes` has the theme of every room. The theme changes in steps that make sense, for example from the wilds to a crypt to a temple. When a theme has no unused room that suits the place, a room of another theme is used instead. This happens more often with a high wall density, because small rooms run out first. The whole map can also have [a single theme](#a-single-theme).
-- **Neighbors:** rooms that belong together are often next to each other, such as a guard post at the cells or a store room at the kitchen.
-- **Side rooms:** small rooms are attached directly to the side of a hallway, or to another room with a doorway in the shared wall.
-- **Loops:** some rooms get an extra hallway, so there can be more than one way around the map.
-
-More about the rooms:
-
-- `dungeon.roomNames` has the name of every room, in the same order as `dungeon.rooms`. A name only repeats when all other rooms of its size that suit the place are already on the map. Rooms that are not pre-made have the name and theme `null`.
-- Rooms are turned in steps of 90 degrees and mirrored, so that their entrances face the next room. A room is a single entry in `dungeon.rooms`, even if it has walls and doors inside.
-- Doors are tiles with the value `4`. They belong to their room in `dungeon.rooms` and `dungeon.roomIndexes`. An entrance without a door is a hallway tile. A door between two rooms belongs to only one of them, see `dungeon.roomIndexes`.
-- Columns are tiles with the value `5`. You cannot walk on them, so they are not in `dungeon.rooms`, and `dungeon.roomIndexes` is `-1` there.
-- An entrance that nothing leads to is a wall. A door between a room and a hallway is left out when another room has a door at an entrance close by, so a short hallway does not have a door at both ends.
-- An entrance, a door or a gap between two walls inside a room can be a single tile wide. Everywhere else, hallways are at least 2 tiles wide.
-- `dungeon.paths` also has an entry for the entrance of every side room.
-
-The sides of a room are 5, 8, 13 or 21 tiles without its outer wall. These are Fibonacci numbers, so 21 by 13 is a golden rectangle, and it is also the largest size. A map has only a few large rooms and many small ones. The lower the wall density, the more large rooms fit. With 0.3 or less, a map of 100 by 100 tiles usually has one of the largest. The minimum room size still applies, for example `8, 8` leaves out all rooms with a side of 5. If no pre-made room fits into the cave, the map gets normal rooms.
-
-### A single theme
-
-By default a map mixes several themes. The `theme` option gives every room the same one: `castle`, `garrison`, `crypt`, `temple`, `arcane`, `depths`, `wilds` or `rogues`.
-
-```js
-const dungeon = createDungeon(100, 100, 0.3, 5, 5, "my seed", { theme: "crypt" });
-```
-
-- The map still leads from a first room to a final one, and every room fits the theme. With a high wall density, or on a small map, a theme may have no gate or final room that fits. Then another room of the theme takes its place.
-- A theme has only a few rooms of some sizes, mostly small ones, so a name can repeat. Two rooms with the same name have at least 34 tiles between them, unless no other room of the theme fits.
-- The option also turns `premadeRooms` on. With `premadeRooms: false`, the theme has no effect.
-
-### Adding a room
-
-The rooms are drawn as text in the [rooms](rooms) folder, one file per theme:
+The rooms are drawn as text in the [src/rooms](src/rooms) folder, one file per theme:
 
 ```js
 "Banquet Hall": `
@@ -143,12 +157,14 @@ The rooms are drawn as text in the [rooms](rooms) folder, one file per theme:
 - All floor has to be connected, and two open tiles must not touch only at a corner.
 - A column needs floor on all four sides. A wall has to be attached to the outer wall or enclose a room of its own. Use columns or piers of at least 2x2 tiles for everything that stands free.
 - Leave out furniture and other objects, and check that the plan still makes sense when it is turned and mirrored.
-- Add the name to a kind in [utils/room-kinds.js](utils/room-kinds.js), such as `guard` or `kitchen`. The kind tells the generator where the room makes sense. A room for the start of a map is a `gate`, and one for its end is `final`.
-- Any new drawing changes the maps of existing seeds that use pre-made rooms.
+- Add the name to a kind in [src/room-kinds.js](src/room-kinds.js), such as `guard` or `kitchen`. The kind tells the generator where the room makes sense. A room for the start of a map is a `gate`, and one for its end is `final`.
+- Any new drawing changes the maps of existing seeds.
+
+## Development
+
+There are no test files. `npm test` checks the types, prints a dungeon and builds the demo. To see the demo, run `npm run build:docs` and open `docs/index.html`.
 
 ## TODO
 
-- Option to prefer more cave or room like features
-- Better room creation for more negative space
 - Add treasure to rooms
 - Add objects such as tables to pre-made rooms

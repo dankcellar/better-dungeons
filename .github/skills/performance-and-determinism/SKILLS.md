@@ -2,31 +2,24 @@
 
 ## Use This Skill When
 
-- Optimizing loops in better-dungeons.js.
-- Changing PRNG usage, random room selection, or sort behavior.
-- Adjusting pathfinding or flood-fill algorithms.
+- Optimizing the planner.
+- Changing the order or number of random calls.
 
 ## Determinism Requirements
 
-- For the same input arguments and seed, output must be stable.
-- Random calls must happen in consistent order between runs.
-- Avoid replacing deterministic sort tie-breakers with unstable logic.
+- The same options and seed must always give the same dungeon.
+- All random numbers of a dungeon come from its own Random. Only a missing seed uses Math.random().
+- Sort with a clear order. Array.prototype.sort() is stable, so ties keep the order of the list.
+- Do not depend on state that is kept between dungeons. The layouts in drawings.js are only a cache.
 
 ## Performance Guidance
 
-- Avoid repeated full-grid clones unless algorithmically required.
-- Cache grid dimensions and frequently reused values in local const bindings.
-- Keep coordinate-key generation simple and allocation-light.
-- Favor iterative loops over recursive flood fill.
-
-## High-Impact Hotspots
-
-- Nested grid scans in createRooms() and smoothing passes.
-- Per-segment hallway stamp expansion.
-- getConnectedCellsFrom() traversal breadth.
+- Space in rectangles.js sorts everything on the map into squares, so a new room is only compared with what is near.
+- addSideRooms() remembers spots without a place for a size, and forgets them when the map grows.
+- getLayouts() turns a drawing when it is used for the first time, which keeps loading the package fast.
+- Most time goes into listing places and routes. Check cheap conditions first.
 
 ## Regression Signals
 
-- Seed no longer reproduces previous layout under unchanged parameters.
-- Significant extra paths carved for the same room count.
-- Large maps showing noticeable increase in generation steps or memory churn.
+- 60 rooms take much longer than 0.3 seconds, or many plans fail. Small rooms of the theme crypt are the hardest, because half of them are dead ends.
+- A seed gives another dungeon although no behavior should change.
