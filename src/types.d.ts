@@ -69,6 +69,8 @@ export interface Step {
   role: "gate" | "way" | "final";
   theme: RoomTheme;
   size: Size;
+  /** The sizes to try when it does not fit, from the smallest one. */
+  smallSizes: Size[];
   /** Where the middle of the room should be. */
   target: Point;
 }

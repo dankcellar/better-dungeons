@@ -161,7 +161,13 @@ const planMainPath = ({ rooms, theme, layout }, sizes, random) => {
       role === "final"
         ? random.pick(options.slice(0, FINAL_SIZES))
         : random.pick(options, ({ pathWeight }) => pathWeight);
-    return { role, theme: stepTheme, size: pickSize(range, random) };
+    const smallSizes = options.map(({ short, long }) => ({ short: short.min, long: long.min }));
+    return {
+      role,
+      theme: stepTheme,
+      size: pickSize(range, random),
+      smallSizes: smallSizes.reverse(),
+    };
   });
 
   // The curve is as long as all rooms and hallways together, and leads in one of four

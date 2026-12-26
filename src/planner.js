@@ -126,11 +126,8 @@ class Planner {
   /** @returns {Plan | null} The plan, or null when a room has no place. */
   create() {
     // When a room of the main path does not fit, a smaller one often does.
-    const smallSizes = this.sizes
-      .map(({ short, long }) => ({ short: short.min, long: long.min }))
-      .reverse();
     const isDone =
-      this.steps.every(({ size }, index) =>
+      this.steps.every(({ size, smallSizes }, index) =>
         [size, ...smallSizes].some((other) => this.addPathRoom(index, other)),
       ) &&
       this.addLoops() &&
