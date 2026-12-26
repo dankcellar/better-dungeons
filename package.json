@@ -1,51 +1,56 @@
 {
   "name": "better-dungeons",
-  "version": "7.0.0",
-  "description": "A Fast Seedable Procedural Dungeon Generator For Javascript",
-  "type": "module",
-  "main": "better-dungeons.js",
-  "types": "better-dungeons.d.ts",
-  "exports": {
-    ".": {
-      "types": "./better-dungeons.d.ts",
-      "default": "./better-dungeons.js"
-    }
-  },
-  "files": [
-    "better-dungeons.js",
-    "better-dungeons.d.ts",
-    "rooms/",
-    "utils/"
-  ],
-  "engines": {
-    "node": ">=18.0.0"
-  },
-  "sideEffects": false,
-  "scripts": {
-    "build:docs": "esbuild docs/demo-entry.js --bundle --outfile=docs/bundle.js",
-    "prepublishOnly": "npm test",
-    "test": "node better-dungeons.js && npm run build:docs"
-  },
+  "version": "6.0.0",
+  "description": "A fast, seedable dungeon generator for JavaScript with over 1,200 themed rooms",
   "keywords": [
     "dungeon",
+    "dungeon-generator",
     "procedural",
+    "procedural-generation",
     "generation",
     "roguelike",
-    "pathfinding",
+    "map-generator",
     "seedable",
-    "cellular-automata"
+    "game"
   ],
-  "author": "dankcellar",
-  "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/dankcellar/better-dungeons.git"
-  },
   "homepage": "https://github.com/dankcellar/better-dungeons#readme",
   "bugs": {
     "url": "https://github.com/dankcellar/better-dungeons/issues"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dankcellar/better-dungeons.git"
+  },
+  "license": "MIT",
+  "author": "dankcellar",
+  "type": "module",
+  "main": "./src/index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "index.d.ts",
+    "CHANGELOG.md"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "types": "tsc",
+    "example": "node --input-type=module -e \"import { createDungeon } from 'better-dungeons'; console.log(createDungeon().grid.map((row) => row.map((tile) => '# .+o'[tile - 1]).join('')).join('\\n'))\"",
+    "build:docs": "esbuild docs/demo-entry.js --bundle --minify --outfile=docs/bundle.js",
+    "test": "npm run types && npm run example && npm run build:docs",
+    "prepublishOnly": "npm test"
+  },
   "devDependencies": {
-    "esbuild": "^0.28.0"
+    "esbuild": "^0.28.0",
+    "typescript": "^7.1.2"
   }
 }

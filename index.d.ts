@@ -1,0 +1,124 @@
+/**
+ * What is on a tile: 1 wall, 2 room, 3 hallway, 4 door or 5 support column. You cannot
+ * walk on walls and columns.
+ */
+export type Tile = 1 | 2 | 3 | 4 | 5;
+
+/** The names of the tile values. */
+export declare const TILES: Readonly<{
+  WALL: 1;
+  ROOM: 2;
+  HALLWAY: 3;
+  DOOR: 4;
+  COLUMN: 5;
+}>;
+
+/** The style of the pre-made rooms. */
+export type Theme =
+  "castle" | "garrison" | "crypt" | "temple" | "arcane" | "depths" | "wilds" | "rogues";
+
+/** All themes. */
+export declare const THEMES: readonly Theme[];
+
+/**
+ * The way a dungeon leads:
+ * - `path`: from a start to an end, with rooms on the side. There is only one way.
+ * - `loops`: the same, but some hallways lead around, so there is more than one way.
+ * - `ring`: all the way round and back to the start, with the end halfway.
+ */
+export type Layout = "path" | "loops" | "ring";
+
+/** All layouts. */
+export declare const LAYOUTS: readonly Layout[];
+
+export interface DungeonOptions {
+  /** Number of rooms, 1 or more. A ring has at least 3. The default is 20. */
+  rooms?: number;
+  /** The shortest side that a room can have, in tiles, 5 or more. The default is 5. */
+  minRoomSize?: number;
+  /** The longest side that a room can have, in tiles, 5 or more. The default is 21. */
+  maxRoomSize?: number;
+  /**
+   * The style of all rooms. `mixed` has areas with different themes, and `plain` has
+   * simple rooms without names, doors and columns. The default is `mixed`.
+   */
+  theme?: Theme | "mixed" | "plain";
+  /** The way the dungeon leads. The default is `path`. */
+  layout?: Layout;
+  /**
+   * The same options and seed always give the same dungeon. The default is a random
+   * seed, which is in the options of the dungeon.
+   */
+  seed?: string | number;
+}
+
+/** A place in the grid. */
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/** A part of the grid. */
+export interface Rectangle extends Point {
+  width: number;
+  height: number;
+}
+
+/** A room. Its rectangle is the floor without the outer wall. */
+export interface Room extends Rectangle {
+  /** The name of a pre-made room, or null for a plain one. */
+  name: string | null;
+  theme: Theme | "plain";
+  /** What a pre-made room is for, for example `kitchen`, or null. */
+  kind: string | null;
+  /** The tile closest to the middle that is not a wall, a column or a door. */
+  center: Point;
+  /** All tiles that you can walk on, including the doors. */
+  tiles: Point[];
+}
+
+/** A hallway, or a doorway between two rooms that share a wall. */
+export interface Hallway {
+  /** Indexes of the rooms that it leads to. */
+  rooms: number[];
+  /** All tiles, including the openings in the walls of the rooms. */
+  tiles: Point[];
+}
+
+export interface Dungeon {
+  /** All options with their values. They create the same dungeon again. */
+  options: Required<DungeonOptions>;
+  /** Size of the grid. */
+  width: number;
+  height: number;
+  /** The tiles, read as `grid[y][x]`. */
+  grid: Tile[][];
+  /** For every tile the index of its room, or -1. Read as `roomIndexes[y][x]`. */
+  roomIndexes: number[][];
+  rooms: Room[];
+  hallways: Hallway[];
+  /**
+   * Indexes of the rooms on the main path, from the start to the end. In a ring the
+   * path goes on from the end, and its last room leads back to the start.
+   */
+  mainPath: number[];
+  /** Index of the first room. */
+  start: number;
+  /** Index of the final room. */
+  end: number;
+}
+
+/**
+ * Creates a dungeon.
+ * @throws {TypeError | RangeError} When an option is not valid.
+ */
+export declare function createDungeon(options?: DungeonOptions): Dungeon;
+
+/**
+ * Creates a dungeon room by room, for example to animate it. Every step is a dungeon of
+ * its own, and the last one is finished.
+ * @throws {TypeError | RangeError} When an option is not valid.
+ */
+export declare function createDungeonSteps(
+  options?: DungeonOptions,
+): Generator<Dungeon, void, void>;
