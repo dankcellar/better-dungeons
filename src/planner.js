@@ -11,7 +11,7 @@ import {
 } from "./places.js";
 import { createPlainRooms } from "./plain-rooms.js";
 import { Space, expand, getBounds, getSpacing, isWithin } from "./rectangles.js";
-import { isPair, isSideRoom, rateRoom } from "./room-rating.js";
+import { getSuitableRooms, isPair, rateRoom } from "./room-rating.js";
 import { getRoutes } from "./routes.js";
 import { getSizes, pickSize } from "./sizes.js";
 
@@ -51,7 +51,7 @@ const MIN_WAYS_OUT = 4;
 const GROWTH = 0.25;
 const MAX_GROWTHS = 30;
 
-// Most plans work the first time. No options are known that need more than about 100.
+// Most plans work the first time. Maps with 1,000 rooms need up to about 50.
 const MAX_FAILURES = 1000;
 
 // Larger than any map.
@@ -69,6 +69,22 @@ const getMiddle = ({ x, y, width, height }) => ({ x: x + width / 2, y: y + heigh
  * @returns {PlannedRoom["entrances"]}
  */
 const getFreeEntrances = ({ entrances }) => entrances.filter(({ isUsed }) => !isUsed);
+
+/**
+ * Finds the tiles in front of an entrance.
+ * @param {Entrance} entrance
+ * @param {number} length - How far they go.
+ * @returns {Rectangle}
+ */
+const getFront = ({ cells, dx, dy }, length) =>
+  getBounds(
+    [1, length].map((tiles) => ({
+      x: cells[0].x + dx * tiles,
+      y: cells[0].y + dy * tiles,
+      width: dx === 0 ? cells.length : 1,
+      height: dy === 0 ? cells.length : 1,
+    })),
+  );
 
 /**
  * Puts rooms and hallways on an endless map. Every new room is placed at the end of a
@@ -94,8 +110,12 @@ class Planner {
     this.rooms = [];
     /** @type {PlannedHallway[]} */
     this.hallways = [];
+    // The rooms that have the same drawing, by name.
     /** @type {Map<string | null, PlannedRoom[]>} */
     this.copies = new Map();
+    // How many rooms of every kind each theme has.
+    /** @type {Map<string, number>} */
+    this.kindCounts = new Map();
     this.space = new Space();
     // Everything has to lie within these two. The first one keeps every room from
     // being further out than the start, and the second one keeps the map small.
@@ -105,8 +125,14 @@ class Planner {
 
   /** @returns {Plan | null} The plan, or null when a room has no place. */
   create() {
+    // When a room of the main path does not fit, a smaller one often does.
+    const smallSizes = this.sizes
+      .map(({ short, long }) => ({ short: short.min, long: long.min }))
+      .reverse();
     const isDone =
-      this.steps.every((_, index) => this.addPathRoom(index)) &&
+      this.steps.every(({ size }, index) =>
+        [size, ...smallSizes].some((other) => this.addPathRoom(index, other)),
+      ) &&
       this.addLoops() &&
       this.addSideRooms();
     return isDone
@@ -122,17 +148,18 @@ class Planner {
   /**
    * Adds the next room of the main path.
    * @param {number} index
+   * @param {Size} size
    * @returns {boolean} False when it has no place.
    */
-  addPathRoom(index) {
-    const { role, theme, size, target } = this.steps[index];
+  addPathRoom(index, size) {
+    const { role, theme, target } = this.steps[index];
     const isRing = this.settings.layout === "ring";
     const isLast = index === this.steps.length - 1;
     const wayCount = isRing || (index > 0 && !isLast) ? 2 : 1;
     // Loops need entrances that the main path leaves free.
     const spareCount = this.settings.layout === "loops" && !isLast ? 1 : 0;
     const next = this.steps[(index + 1) % this.steps.length].target;
-    const drawings = this.rateDrawings(size, {
+    const drawings = this.rateDrawings(this.listDrawings(size), {
       theme,
       role,
       wayCount,
@@ -224,15 +251,8 @@ class Planner {
    * @param {Rectangle[]} [others] - More rectangles that have to stay free.
    * @returns {boolean}
    */
-  isWayOut({ cells, dx, dy }, others = []) {
-    const front = getBounds(
-      [1, WAY_OUT].map((tiles) => ({
-        x: cells[0].x + dx * tiles,
-        y: cells[0].y + dy * tiles,
-        width: dx === 0 ? cells.length : 1,
-        height: dy === 0 ? cells.length : 1,
-      })),
-    );
+  isWayOut(entrance, others = []) {
+    const front = getFront(entrance, WAY_OUT);
     return (
       isWithin(front, this.halfPlane) &&
       this.space.isFree(front) &&
@@ -366,24 +386,28 @@ class Planner {
    * @returns {boolean} False when there is no place for it.
    */
   addSideRoom(size, isLoop, tried = new Set()) {
-    const spots = this.getSpots();
+    // A loop never leads into the final room.
+    const spots = this.getSpots().filter(({ parent }) => !isLoop || parent !== this.end);
     const waysOut = spots.filter(
       ({ parent, from }) => parent !== this.end && from !== undefined && this.isWayOut(from),
     ).length;
     const left = this.settings.rooms - this.rooms.length;
     const isWayOutNeeded = waysOut < Math.min(MIN_WAYS_OUT, left - 1);
-    const untried = spots.filter(({ from, part }) => !tried.has(from ?? part));
+    const untried = spots.filter(({ from, part }) =>
+      from === undefined ? !tried.has(part) : !tried.has(from) && this.isFree(getFront(from, 2)),
+    );
+    const listed = this.listDrawings(size);
     return this.random.shuffle(untried).some((spot) => {
       tried.add(spot.from ?? spot.part);
       const parent = this.rooms[spot.parent];
-      const drawings = this.rateDrawings(size, {
+      const drawings = this.rateDrawings(listed, {
         theme: parent.theme,
         role: null,
         wayCount: isLoop || isWayOutNeeded ? 2 : 1,
         spareCount: 0,
         neighbors: [parent],
         position: getMiddle(parent.floor),
-      }).filter(({ drawing }) => isLoop || isSideRoom(drawing));
+      });
       return drawings.some(({ drawing }) => {
         /** @type {SecondHallway | null} */
         let second = null;
@@ -397,7 +421,7 @@ class Planner {
             ) {
               return false;
             }
-            second = isLoop ? this.findLoop(other, spot.parent) : null;
+            second = isLoop ? this.findLoop(other, spot) : null;
             return !isLoop || second !== null;
           });
         if (place === undefined) {
@@ -451,16 +475,16 @@ class Planner {
   /**
    * Finds a second hallway for a side room, so there are two ways around the map.
    * @param {Place} place
-   * @param {number} parent - Index of the room that the side room is attached to.
+   * @param {Spot} spot - Where the side room is attached.
    * @returns {SecondHallway | null}
    */
-  findLoop(place, parent) {
+  findLoop(place, { parent, from }) {
     const { step } = this.rooms[parent];
     const { width, height } = place.floor;
     const maxCost = MAX_LOOP_COST + Math.max(width, height) + this.failures;
     const others = [...this.rooms.keys()].filter(
       (room) =>
-        room !== parent &&
+        (room !== parent || from === undefined) &&
         room !== this.end &&
         Math.abs(this.rooms[room].step - step) <= MAX_LOOP_STEPS &&
         getSpacing(this.rooms[room].floor, place.floor) <= maxCost,
@@ -493,39 +517,38 @@ class Planner {
   }
 
   /**
-   * Finds the drawings that suit a place best.
+   * Lists the drawings of a size that the settings allow.
    * @param {Size} size
-   * @param {Omit<RatedPlace, "kindCounts">} place
+   * @returns {Drawing[]}
+   */
+  listDrawings(size) {
+    const { theme, minRoomSize } = this.settings;
+    return theme === "plain"
+      ? createPlainRooms(size, minRoomSize, this.random)
+      : getDrawings(size, theme);
+  }
+
+  /**
+   * Finds the drawings that suit a place best.
+   * @param {Drawing[]} listed
+   * @param {Omit<RatedPlace, "kindCount">} place
    * @returns {{drawing: Drawing, points: number}[]} From the best to the worst.
    */
-  rateDrawings(size, place) {
-    const { theme, minRoomSize } = this.settings;
-    /** @type {RatedPlace["kindCounts"]} */
-    const kindCounts = new Map();
-    this.rooms
-      .filter((room) => room.theme === place.theme)
-      .forEach(({ kind }) => kindCounts.set(kind, (kindCounts.get(kind) ?? 0) + 1));
-    const drawings =
-      theme === "plain"
-        ? createPlainRooms(size, minRoomSize, this.random)
-        : getDrawings(size, theme);
+  rateDrawings(listed, place) {
+    const drawings = getSuitableRooms(listed, place.role, place.wayCount);
     // Rooms of another theme are only an option when there are too few left.
     const unused = drawings.filter(
-      (drawing) =>
-        drawing.theme === place.theme &&
-        drawing.sideCount >= Math.min(2, place.wayCount) &&
-        !this.copies.has(drawing.name),
+      (drawing) => drawing.theme === place.theme && !this.copies.has(drawing.name),
     );
     return (unused.length < MAX_DRAWINGS ? drawings : unused)
-      .map((drawing) => ({
-        drawing,
-        points: rateRoom(
+      .map((drawing) => {
+        const kindCount = this.kindCounts.get(`${place.theme} ${drawing.kind}`) ?? 0;
+        const copies = this.copies.get(drawing.name) ?? [];
+        return {
           drawing,
-          { ...place, kindCounts },
-          this.copies.get(drawing.name) ?? [],
-          this.random,
-        ),
-      }))
+          points: rateRoom(drawing, { ...place, kindCount }, copies, this.random),
+        };
+      })
       .sort((a, b) => b.points - a.points)
       .slice(0, MAX_DRAWINGS);
   }
@@ -542,7 +565,11 @@ class Planner {
     const entrances = placeEntrances(layout, floor).map((other) => ({ ...other, isUsed: false }));
     const room = this.rooms.length;
     this.rooms.push({ name, theme, kind, rows: layout.rows, floor, entrances, step });
-    this.copies.set(name, [...(this.copies.get(name) ?? []), this.rooms[room]]);
+    if (name !== null) {
+      this.copies.set(name, [...(this.copies.get(name) ?? []), this.rooms[room]]);
+    }
+    const key = `${theme} ${kind}`;
+    this.kindCounts.set(key, (this.kindCounts.get(key) ?? 0) + 1);
     this.space.add(floor);
 
     if (spot?.hallway !== undefined) {

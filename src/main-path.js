@@ -29,6 +29,15 @@ const DIRECTIONS = [
 // Number of points that a curve is measured with.
 const CURVE_POINTS = 400;
 
+// Browsers can compute the last digits of a sine differently, so they never matter.
+const ROUNDING = 1e-6;
+
+/**
+ * @param {number} value
+ * @returns {number} The value without its last digits.
+ */
+const round = (value) => Math.round(value / ROUNDING) * ROUNDING;
+
 /**
  * Computes the average of a value over all sizes.
  * @param {SizeRange[]} sizes
@@ -166,10 +175,11 @@ const planMainPath = ({ rooms, theme, layout }, sizes, random) => {
   const scale = tiles / curveLength;
   const placed = steps.map((step, i) => {
     const share = i / (isRing ? count : Math.max(1, count - 1));
-    const { x, y } = curve[distances.findLastIndex((other) => other <= share * curveLength)];
+    const { x, y } =
+      curve[distances.findLastIndex((other) => other <= share * curveLength + ROUNDING)];
     return {
       ...step,
-      target: { x: scale * (x * dx - y * dy), y: scale * (x * dy + y * dx) },
+      target: { x: round(scale * (x * dx - y * dy)), y: round(scale * (x * dy + y * dx)) },
     };
   });
   return { steps: placed, direction };

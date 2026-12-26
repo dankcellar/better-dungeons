@@ -112,8 +112,8 @@ export interface RatedPlace {
   neighbors: PlannedRoom[];
   /** About where the room is. */
   position: Point;
-  /** How many rooms of every kind the area has. */
-  kindCounts: Map<string | null, number>;
+  /** How many rooms of the same kind the area has. */
+  kindCount: number;
 }
 
 /** Where a side room can be attached: at an entrance or at a part of a hallway. */

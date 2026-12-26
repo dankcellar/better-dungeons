@@ -32,11 +32,17 @@ export type Layout = "path" | "loops" | "ring";
 export declare const LAYOUTS: readonly Layout[];
 
 export interface DungeonOptions {
-  /** Number of rooms, 1 or more. A ring has at least 3. The default is 20. */
+  /** Number of rooms, from 1 to 1000. Loops need 4 and a ring needs 3. The default is 20. */
   rooms?: number;
-  /** The shortest side that a room can have, in tiles, 5 or more. The default is 5. */
+  /**
+   * The shortest side that a room can have, from 5 to 100 tiles. Pre-made rooms allow 13
+   * at most. The default is 5.
+   */
   minRoomSize?: number;
-  /** The longest side that a room can have, in tiles, 5 or more. The default is 21. */
+  /**
+   * The longest side that a room can have, from 5 to 100 tiles. Pre-made rooms have sides
+   * of 5, 8, 13 and 21 tiles. The default is 21.
+   */
   maxRoomSize?: number;
   /**
    * The style of all rooms. `mixed` has areas with different themes, and `plain` has
@@ -104,7 +110,10 @@ export interface Dungeon {
   mainPath: number[];
   /** Index of the first room. */
   start: number;
-  /** Index of the final room. */
+  /**
+   * Index of the final room. In a step of createDungeonSteps() without a final room, it is
+   * the last room of the main path so far.
+   */
   end: number;
 }
 

@@ -1,3 +1,5 @@
+/** @import { Dungeon } from "../index.js" */
+/** @import { Settings } from "./types.js" */
 import drawDungeon from "./draw.js";
 import getSettings from "./options.js";
 import createPlan from "./planner.js";
@@ -15,11 +17,16 @@ export const createDungeon = (options = {}) => {
   return drawDungeon(createPlan(settings, new Random(String(settings.seed))), settings);
 };
 
-/** @type {typeof import("../index.js").createDungeonSteps} */
-export const createDungeonSteps = function* createDungeonSteps(options = {}) {
-  const settings = getSettings(options);
+/**
+ * @param {Settings} settings
+ * @returns {Generator<Dungeon, void, void>}
+ */
+const drawSteps = function* drawSteps(settings) {
   const plan = createPlan(settings, new Random(String(settings.seed)));
   for (let count = 1; count <= plan.rooms.length; count += 1) {
     yield drawDungeon(plan, settings, count);
   }
 };
+
+/** @type {typeof import("../index.js").createDungeonSteps} */
+export const createDungeonSteps = (options = {}) => drawSteps(getSettings(options));

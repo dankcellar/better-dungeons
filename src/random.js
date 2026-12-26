@@ -66,9 +66,11 @@ export default class Random {
    * @returns {T[]} The items in a random order.
    */
   shuffle(items) {
-    return items
-      .map((item) => ({ item, order: this.next() }))
-      .sort((a, b) => a.order - b.order)
-      .map(({ item }) => item);
+    const shuffled = [...items];
+    for (let i = shuffled.length - 1; i > 0; i -= 1) {
+      const other = this.integer(0, i);
+      [shuffled[i], shuffled[other]] = [shuffled[other], shuffled[i]];
+    }
+    return shuffled;
   }
 }

@@ -338,6 +338,7 @@
                 type="number"
                 id="rooms-input"
                 min="1"
+                max="1000"
                 step="1"
                 value="30"
                 required
@@ -351,6 +352,7 @@
                   type="number"
                   id="min-size-input"
                   min="5"
+                  max="100"
                   step="1"
                   value="5"
                   required
@@ -363,6 +365,7 @@
                   type="number"
                   id="max-size-input"
                   min="5"
+                  max="100"
                   step="1"
                   value="21"
                   required
@@ -461,7 +464,9 @@
     <script>
       const { createDungeon, createDungeonSteps, THEMES, TILES } = window.betterDungeons;
 
-      const tileSize = 16;
+      // Browsers only show a canvas up to a certain number of pixels.
+      const MAX_PIXELS = 2 ** 24;
+      const MAX_TILE_SIZE = 16;
       const WALL_COLOR = "#2f4f4f";
       const ROOM_COLOR = "#b3d8ee";
       const TILE_COLORS = {
@@ -508,6 +513,8 @@
 
       // The finished dungeon on the canvas, or null while one is shown step by step.
       let shownDungeon = null;
+      // Width of a tile on the canvas in pixels. It is smaller on a very large map.
+      let tileSize = MAX_TILE_SIZE;
       // Timer of the next step.
       let timer = 0;
 
@@ -756,6 +763,7 @@
 
       /**
        * Creates a dungeon with the options of the form and shows it.
+       * @returns {boolean} Whether the options are fine.
        */
       const generate = () => {
         clearTimeout(timer);
@@ -778,12 +786,17 @@
           const roomCount = `${rooms.length} ${rooms.length === 1 ? "room" : "rooms"}`;
           statusText.textContent = `${roomCount} on ${width} by ${height} tiles, generated in ${time} ms.`;
           codeText.textContent = getCode(options);
+          const largestTileSize = Math.floor(Math.sqrt(MAX_PIXELS / (width * height)));
+          tileSize = Math.max(1, Math.min(MAX_TILE_SIZE, largestTileSize));
           canvas.width = width * tileSize;
           canvas.height = height * tileSize;
           progressBar.max = rooms.length;
           play(dungeon);
+          return true;
         } catch (error) {
+          context.clearRect(0, 0, canvas.width, canvas.height);
           statusText.textContent = error.message;
+          return false;
         }
       };
 
@@ -800,10 +813,14 @@
 
       controls.addEventListener("submit", (event) => {
         event.preventDefault();
-        generate();
-        showCanvas();
+        if (generate()) {
+          showCanvas();
+        } else {
+          statusText.scrollIntoView({ block: "nearest" });
+        }
       });
-      generate();
+      // A browser that goes back to this page first fills in the last values of the form.
+      window.addEventListener("pageshow", generate, { once: true });
     </script>
   </body>
 </html>

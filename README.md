@@ -1,6 +1,6 @@
 # better-dungeons
 
-Better dungeons creates dungeons for games. You tell it how many rooms you want and how large they can be, and it builds a map around them: themed rooms with walls, doors and columns of their own, hallways that lead from entrance to entrance, and a way from a start to an end. The same seed always gives the same dungeon.
+Better dungeons creates dungeons for games. You tell it how many rooms you want and how large they can be, and it builds a map around them: themed rooms with walls, doors and columns of their own, hallways that lead from entrance to entrance, and a way from a start to an end. The same options and seed always give the same dungeon, in every browser and version of Node.js.
 
 Check out the [better-dungeons interactive demo](https://dankcellar.github.io/better-dungeons/)
 
@@ -37,19 +37,21 @@ console.log(dungeon.mainPath.map((room) => dungeon.rooms[room].name));
 
 | Option | Default | Value |
 | --- | --- | --- |
-| `rooms` | `20` | Number of rooms. The dungeon always has exactly this many |
-| `minRoomSize` | `5` | The shortest side that a room can have, 5 or more tiles |
-| `maxRoomSize` | `21` | The longest side that a room can have, in tiles |
+| `rooms` | `20` | Number of rooms, up to 1,000. The dungeon always has exactly this many |
+| `minRoomSize` | `5` | The shortest side that a room can have, from 5 to 100 tiles |
+| `maxRoomSize` | `21` | The longest side that a room can have, up to 100 tiles |
 | `theme` | `"mixed"` | The [style of the rooms](#themes): `"mixed"`, `"plain"` or a single theme |
 | `layout` | `"path"` | The [way the dungeon leads](#layouts): `"path"`, `"loops"` or `"ring"` |
 | `seed` | random | Any string or number |
 
-There is no option for the size of the map. It is always as large as its rooms and hallways need, and about as wide as it is high when there are many rooms. An option with an unknown name or a wrong value throws an error that says what is allowed.
+There is no option for the size of the map. It is always as large as its rooms and hallways need. An option with an unknown name or a wrong value throws an error that says what is allowed.
+
+A dungeon with 20 rooms takes a few hundredths of a second, and one with 1,000 rooms takes several seconds.
 
 ### Layouts
 
 - `path` leads from a start to an end, with other rooms on the side. There is only one way to every room.
-- `loops` also leads from a start to an end, but some hallways lead around, so there is more than one way. There is about one loop for every 8 rooms, and always at least one. It needs at least 4 rooms.
+- `loops` also leads from a start to an end, but some hallways lead around, so there is more than one way. There is about one loop for every 8 rooms, and always at least one. A map with only small rooms can have fewer, because they have few entrances. It needs at least 4 rooms.
 - `ring` leads all the way round and back to the start, with the end about halfway. It needs at least 3 rooms.
 
 ### Themes
@@ -62,9 +64,9 @@ There are 1,228 pre-made rooms in 8 themes: `castle`, `garrison`, `crypt`, `temp
 
 ### Room sizes
 
-The sides of pre-made rooms are 5, 8, 13 or 21 tiles without the outer wall, and the largest room is 13 by 21. `minRoomSize` and `maxRoomSize` choose which of them are used. Every theme has rooms of every size, so with `theme: "crypt"`, `maxRoomSize: 8` makes a tight maze of small chambers, and `minRoomSize: 13` a crypt with only grand halls.
+The sides of pre-made rooms are 5, 8, 13 or 21 tiles without the outer wall, and the largest room is 13 by 21. `minRoomSize` and `maxRoomSize` choose which of them are used, so `minRoomSize` can be 13 at most. Every theme has rooms of every size, so with `theme: "crypt"`, `maxRoomSize: 8` makes a tight maze of small chambers, and `minRoomSize: 13` a crypt with only grand halls.
 
-Plain rooms can have any size, so with `theme: "plain"` you can also choose sides of 40 tiles.
+Plain rooms can have any sides from 5 to 100 tiles.
 
 ## The dungeon
 
@@ -106,7 +108,7 @@ Plain rooms have the name and kind `null`.
 
 ## Room by room
 
-`createDungeonSteps` takes the same options and yields a dungeon for every room that is added, for example to animate it. The last one is finished.
+`createDungeonSteps` takes the same options and yields a dungeon for every room that is added, for example to animate it. The last one is finished. Until the final room is there, `end` is the last room of the main path so far.
 
 ```js
 import { createDungeonSteps } from "better-dungeons";
@@ -121,8 +123,9 @@ for (const dungeon of createDungeonSteps({ rooms: 12, seed: "my seed" })) {
 - You can walk from every room to every other room, and nothing is only connected at a corner.
 - A hallway leads from entrance to entrance. It is 2 or 3 tiles wide, lies in the middle of an entrance where possible, and has at most two corners. Only the opening in the wall of a room can be a single tile wide.
 - Hallways never cross each other or a room. A small room can open to the side of a hallway, or share a wall and a doorway with a room that it belongs to, such as a treasure vault behind a throne room.
-- The first room is at the edge of the map. It is a gate, a pier or the mouth of a cave, and the final room is a place such as a throne room or a dragon's lair. If the theme has none in the sizes that you chose, another room takes its place. Apart from a ring, no hallway leads on from the final room.
-- A name only repeats when all other rooms of its size that suit the place are on the map already.
+- The first room is at the edge of the map. It is a gate, a pier or the mouth of a cave, and the final room is a place such as a throne room or a dragon's lair. If the theme has none that fits in the sizes that you chose, another room takes its place. In a ring, the final room needs entrances on two sides, which some small ones do not have.
+- Apart from a ring, there is only one way into the final room, and no hallway leads on from it.
+- A name only repeats when no unused room of the same size suits the place.
 - A door is left out when another door is close by at the same hallway, because that looks like an airlock.
 
 ## How it works

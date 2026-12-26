@@ -12,9 +12,9 @@ const CHOICES = 3;
  * @returns {string[]}
  */
 const addEntrance = ([wall, floor, ...rest], random) => {
-  const { 0: part, index } = random.pick([...floor.matchAll(/\.+/g)]);
+  const { 0: part, index } = random.pick([...floor.slice(1, -1).matchAll(/\.+/g)]);
   const width = part.length % 2 === 0 ? 2 : 3;
-  const start = index + (part.length - width) / 2;
+  const start = index + 1 + (part.length - width) / 2;
   const opened = wall.slice(0, start) + ".".repeat(width) + wall.slice(start + width);
   return [opened, floor, ...rest];
 };

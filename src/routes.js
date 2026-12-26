@@ -63,12 +63,8 @@ export const getBlocks = ({ cells, dx, dy }, width) => {
  * @returns {Route}
  */
 const createRoute = (points, width, entrances) => {
-  const parts = points.slice(1).map((point, i) =>
-    getBounds([
-      { ...points[i], width, height: width },
-      { ...point, width, height: width },
-    ]),
-  );
+  const blocks = points.map(({ x, y }) => ({ x, y, width, height: width }));
+  const parts = blocks.slice(1).map((block, i) => getBounds([blocks[i], block]));
   const tiles = parts.reduce((sum, part) => sum + part.width + part.height - 2 * width, width);
   const offCenter = entrances.filter(({ cells }) => (width - cells.length) % 2 !== 0);
   return {
@@ -112,9 +108,51 @@ const getCorners = (start, from, end, to, width) => {
   ]);
 };
 
+/** @type {WeakMap<Entrance, Map<string, {route: Route, end: Point}[]>>} */
+const shortRoutes = new WeakMap();
+
 /**
- * Lists the short routes from an entrance to a room that has no place yet. They are
- * straight or have one corner.
+ * Lists the short routes from an entrance that end in front of an entrance of a new room.
+ * They are straight or have one corner. They are remembered, because they are the same for
+ * every room with such an entrance.
+ * @param {Entrance} from - An entrance on the map.
+ * @param {Entrance} to - An entrance of the new room.
+ * @param {number} width - Width of the hallway.
+ * @returns {{route: Route, end: Point}[]} Every route with its last block.
+ */
+const getShortRoutes = (from, to, width) => {
+  const known = shortRoutes.get(from) ?? new Map();
+  shortRoutes.set(from, known);
+  const key = [to.dx, to.dy, to.cells.length, width].join();
+  if (known.has(key)) {
+    return known.get(key);
+  }
+  const back = { dx: -to.dx, dy: -to.dy };
+  const isStraight = from.dx === back.dx && from.dy === back.dy;
+  const isOpposite = from.dx === to.dx && from.dy === to.dy;
+  const routes = getBlocks(from, width).flatMap((start) => {
+    /** @type {Point[][]} */
+    const ways = [];
+    for (let tiles = 0; isStraight && tiles <= MAX_STRAIGHT; tiles += 1) {
+      ways.push([start, move(start, from, tiles)]);
+    }
+    for (let before = 1; !isStraight && !isOpposite && before <= MAX_BEFORE_CORNER; before += 1) {
+      const corner = move(start, from, before);
+      for (let after = width; after <= MAX_AFTER_CORNER; after += 1) {
+        ways.push([start, corner, move(corner, back, after)]);
+      }
+    }
+    return ways.map((points) => ({
+      route: createRoute(points, width, [from, to]),
+      end: points[points.length - 1],
+    }));
+  });
+  known.set(key, routes);
+  return routes;
+};
+
+/**
+ * Lists the short routes from an entrance to a room that has no place yet.
  * @param {Entrance} from - An entrance on the map.
  * @param {Entrance} to - An entrance of the new room, from its layout.
  * @param {boolean} isMain - True for the main path.
@@ -123,33 +161,13 @@ const getCorners = (start, from, end, to, width) => {
  */
 export const getRoutesToNewRoom = (from, to, isMain) => {
   const width = getHallwayWidth(from, to, isMain);
-  const back = { dx: -to.dx, dy: -to.dy };
-  const isStraight = from.dx === back.dx && from.dy === back.dy;
-  if (!isStraight && from.dx === to.dx) {
-    return [];
-  }
-  return getBlocks(from, width).flatMap((start) => {
-    /** @type {Point[][]} */
-    const ways = [];
-    for (let tiles = 0; isStraight && tiles <= MAX_STRAIGHT; tiles += 1) {
-      ways.push([start, move(start, from, tiles)]);
-    }
-    for (let before = 1; !isStraight && before <= MAX_BEFORE_CORNER; before += 1) {
-      const corner = move(start, from, before);
-      for (let after = width; after <= MAX_AFTER_CORNER; after += 1) {
-        ways.push([start, corner, move(corner, back, after)]);
-      }
-    }
-    return getBlocks(to, width).flatMap((block) =>
-      ways.map((points) => {
-        const end = points[points.length - 1];
-        return {
-          route: createRoute(points, width, [from, to]),
-          origin: { x: end.x - block.x, y: end.y - block.y },
-        };
-      }),
-    );
-  });
+  const routes = getShortRoutes(from, to, width);
+  return getBlocks(to, width).flatMap((block) =>
+    routes.map(({ route, end }) => ({
+      route,
+      origin: { x: end.x - block.x, y: end.y - block.y },
+    })),
+  );
 };
 
 /**

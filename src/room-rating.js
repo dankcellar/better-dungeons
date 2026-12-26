@@ -1,4 +1,4 @@
-/** @import { Drawing, PlannedRoom, RatedPlace } from "./types.js" */
+/** @import { Drawing, PlannedRoom, RatedPlace, Step } from "./types.js" */
 /** @import Random from "./random.js" */
 import { isMatchingTheme } from "./themes.js";
 
@@ -47,26 +47,19 @@ const WAY_KINDS = ["dining", "guard", "hall", "link"];
 const END_KINDS = ["cells", "living", "store", "vault"];
 
 // How much each reason counts. A name only repeats when all other rooms of its size that
-// suit the place are on the map, and then far away if possible. A room with entrances on
-// only one side is a dead end, so it never lies on the way. The first room is a gate and
-// the last one a final room, even when it has another theme. They are never used anywhere
-// else, unless there is no other room of the size. A room of another theme is only used
-// when the right theme has no suitable room left.
+// suit the place are on the map, and then far away if possible. A room of another theme
+// is only used when the right theme has no suitable room left.
 const POINTS = {
   REPEATED_NAME: -1000,
   REPEATED_NAME_NEARBY: -1e6,
-  SPECIAL_PLACE: 350,
-  SPECIAL_KIND_ELSEWHERE: -1e9,
   THEME: 300,
   MATCHING_THEME: 50,
   THEME_OF_NEIGHBOR: 40,
-  DEAD_END_ON_WAY: -1e8,
-  MISSING_SIDE: -10,
+  MISSING_SIDE: -40,
   UNUSED_SIDE: -5,
   PAIR: 9,
   WAY_KIND_ON_WAY: 8,
   END_KIND_ON_WAY: -8,
-  LINK_AT_END: -12,
   SAME_KIND_IN_AREA: -4,
   RANDOM: 20,
 };
@@ -86,12 +79,23 @@ export const isPair = (a, b) =>
   );
 
 /**
- * Tells if a room can be beside the main path. It cannot be the first or the last room
- * of a map, and it does not have to lead anywhere.
- * @param {Drawing} drawing
- * @returns {boolean}
+ * Lists the rooms that suit the role of a place. The first room is a gate and the last
+ * one a final room, and they are never anywhere else. A room with entrances on only one
+ * side is a dead end, so it never lies on the way. A link does the opposite, so it is
+ * never at the end of a way. Some sizes have no such room, and then others have to do.
+ * @param {Drawing[]} drawings
+ * @param {Step["role"] | null} role - The role on the main path, or null for a side room.
+ * @param {number} wayCount - Number of hallways that lead to the place.
+ * @returns {Drawing[]} At least one of the drawings.
  */
-export const isSideRoom = ({ kind }) => kind !== "gate" && kind !== "final" && kind !== "link";
+export const getSuitableRooms = (drawings, role, wayCount) => {
+  const leading = drawings.filter(({ sideCount }) => sideCount >= Math.min(2, wayCount));
+  const special = leading.filter(({ kind }) => kind === role);
+  const normal = leading.filter(({ kind }) => kind !== "gate" && kind !== "final");
+  const ends = normal.filter(({ kind }) => kind !== "link");
+  const groups = [special, wayCount > 1 ? normal : ends, normal, drawings];
+  return groups.find(({ length }) => length > 0) ?? [];
+};
 
 /**
  * Rates how well a room suits a place on the map.
@@ -102,8 +106,7 @@ export const isSideRoom = ({ kind }) => kind !== "gate" && kind !== "final" && k
  * @returns {number} Points, higher is better.
  */
 export const rateRoom = ({ theme, kind, sideCount }, place, copies, random) => {
-  const { role, wayCount, spareCount, neighbors, position, kindCounts } = place;
-  const isSpecial = kind === "gate" || kind === "final";
+  const { role, wayCount, spareCount, neighbors, position, kindCount } = place;
   const isOnWay = role === "way";
   const isNearCopy = copies.some(
     ({ floor }) => Math.hypot(floor.x - position.x, floor.y - position.y) < MIN_COPY_DISTANCE,
@@ -117,9 +120,6 @@ export const rateRoom = ({ theme, kind, sideCount }, place, copies, random) => {
     [POINTS.THEME, theme === place.theme],
     [POINTS.MATCHING_THEME, isMatchingTheme(theme, place.theme)],
     [POINTS.THEME_OF_NEIGHBOR, sameTheme.length],
-    [POINTS.SPECIAL_PLACE, isSpecial && kind === role],
-    [POINTS.SPECIAL_KIND_ELSEWHERE, isSpecial && kind !== role],
-    [POINTS.DEAD_END_ON_WAY, wayCount > 1 && sideCount < 2],
     // Every hallway should have its own side of the room, without closed entrances on
     // the other sides.
     [POINTS.MISSING_SIDE, Math.max(0, wayCount + spareCount - sideCount)],
@@ -127,8 +127,7 @@ export const rateRoom = ({ theme, kind, sideCount }, place, copies, random) => {
     [POINTS.PAIR, pairs.length],
     [POINTS.WAY_KIND_ON_WAY, isOnWay && WAY_KINDS.includes(kind ?? "")],
     [POINTS.END_KIND_ON_WAY, isOnWay && END_KINDS.includes(kind ?? "")],
-    [POINTS.LINK_AT_END, wayCount < 2 && kind === "link"],
-    [POINTS.SAME_KIND_IN_AREA, kindCounts.get(kind) ?? 0],
+    [POINTS.SAME_KIND_IN_AREA, kindCount],
     [POINTS.RANDOM, random.next()],
   ];
   return reasons.reduce((total, [points, count]) => total + points * Number(count), 0);

@@ -165,7 +165,8 @@ const drawDungeon = (plan, settings, count = plan.rooms.length) => {
     hallways,
     mainPath,
     start: 0,
-    end: plan.end,
+    // Until the final room is there, this is the last room of the main path so far.
+    end: Math.min(plan.end, count - 1),
   };
 };
 

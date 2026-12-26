@@ -9,6 +9,10 @@ export const LAYOUTS = Object.freeze(/** @type {const} */ (["path", "loops", "ri
 // A ring or a loop needs a few rooms to lead around.
 const MIN_ROOMS = { path: 1, loops: 4, ring: 3 };
 
+// A dungeon with more takes too long.
+const MAX_ROOMS = 1000;
+const MAX_ROOM_SIZE = 100;
+
 /** @type {Omit<Settings, "seed">} */
 const DEFAULTS = {
   rooms: 20,
@@ -23,13 +27,14 @@ const DEFAULTS = {
  * @param {string} name
  * @param {unknown} value
  * @param {number} min - The lowest number that is allowed.
+ * @param {number} max - The highest one.
  */
-const checkNumber = (name, value, min) => {
+const checkNumber = (name, value, min, max) => {
   if (typeof value !== "number") {
     throw new TypeError(`${name} must be a number, got ${String(value)} (${typeof value})`);
   }
-  if (!Number.isSafeInteger(value) || value < min) {
-    throw new RangeError(`${name} must be a whole number, ${min} or more, got ${value}`);
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new RangeError(`${name} must be a whole number from ${min} to ${max}, got ${value}`);
   }
 };
 
@@ -62,24 +67,28 @@ const getSettings = (options) => {
   /** @type {Settings} */
   const settings = {
     ...DEFAULTS,
+    // Without a maximum, a high minimum raises it.
+    maxRoomSize: Math.max(DEFAULTS.maxRoomSize, Number(options.minRoomSize) || 0),
     seed: Math.random().toString(36).slice(2, 10),
     ...Object.fromEntries(given),
   };
 
   const { rooms, minRoomSize, maxRoomSize, theme, layout, seed } = settings;
-  checkNumber("minRoomSize", minRoomSize, 5);
-  checkNumber("maxRoomSize", maxRoomSize, minRoomSize);
+  checkNumber("minRoomSize", minRoomSize, 5, MAX_ROOM_SIZE);
+  checkNumber("maxRoomSize", maxRoomSize, minRoomSize, MAX_ROOM_SIZE);
   checkName("theme", theme, ["mixed", "plain", ...THEMES]);
   checkName("layout", layout, LAYOUTS);
-  checkNumber(`With the layout ${layout}, rooms`, rooms, MIN_ROOMS[layout]);
-  if (typeof seed !== "string" && typeof seed !== "number") {
-    throw new TypeError(`seed must be a string or a number, got ${String(seed)} (${typeof seed})`);
+  checkNumber(`With the layout ${layout}, rooms`, rooms, MIN_ROOMS[layout], MAX_ROOMS);
+  if (typeof seed !== "string" && !Number.isFinite(seed)) {
+    throw new TypeError(
+      `seed must be a string or a finite number, got ${String(seed)} (${typeof seed})`,
+    );
   }
   if (getSizes(settings).length === 0) {
     throw new RangeError(
-      `No pre-made room fits minRoomSize ${minRoomSize} and maxRoomSize ${maxRoomSize}, ` +
-        `because their sides are ${SIDES.join(", ")} tiles long. ` +
-        "Rooms of the theme plain can have any size.",
+      `No pre-made room fits minRoomSize ${minRoomSize} and maxRoomSize ${maxRoomSize}. ` +
+        `Their sides are ${SIDES.join(", ")} tiles long, and the largest room is 13 by 21. ` +
+        `Rooms of the theme plain can have any sides from 5 to ${MAX_ROOM_SIZE}.`,
     );
   }
   return settings;
