@@ -1,10 +1,10 @@
 /** @import { Point, Room } from "../index.js" */
 /** @import { Direction, Settings, SizeRange, Step } from "./types.js" */
 /** @import Random from "./random.js" */
-import { getDrawings } from "./drawings.js";
+import { THEMES, getDrawings } from "./drawings.js";
+import { DIRECTIONS } from "./rectangles.js";
 import { isPair } from "./room-rating.js";
 import { pickSize } from "./sizes.js";
-import { THEMES } from "./themes.js";
 
 // About how many tiles a hallway of the main path adds between two rooms.
 const HALLWAY_TILES = 5;
@@ -19,13 +19,6 @@ const MAX_PATH_SHARE = 0.6;
 
 // The final room has one of this many sizes, the largest that suit it.
 const FINAL_SIZES = 3;
-
-const DIRECTIONS = [
-  { dx: 1, dy: 0 },
-  { dx: 0, dy: 1 },
-  { dx: -1, dy: 0 },
-  { dx: 0, dy: -1 },
-];
 
 // Number of points that a curve is measured with.
 const CURVE_POINTS = 400;
@@ -151,7 +144,9 @@ const planMainPath = ({ rooms, theme, layout }, sizes, random) => {
       role = "gate";
     }
     const isLast = step === count - 1;
-    const wayCount = isRing || (step > 0 && !isLast) ? 2 : 1;
+    const isOnWay = isRing || (step > 0 && !isLast);
+    // Loops need entrances that the main path leaves free.
+    const wayCount = (isOnWay ? 2 : 1) + (layout === "loops" && !isLast ? 1 : 0);
     const stepTheme = themes[Math.floor((step * themes.length) / count)];
     const suitable = sizes.filter(({ min }) =>
       getDrawings(min, stepTheme).some(
@@ -169,8 +164,6 @@ const planMainPath = ({ rooms, theme, layout }, sizes, random) => {
       role,
       theme: stepTheme,
       wayCount,
-      // Loops need entrances that the main path leaves free.
-      spareCount: layout === "loops" && !isLast ? 1 : 0,
       sizes: [pickSize(range, random), ...smallestFirst],
     };
   });
@@ -186,8 +179,7 @@ const planMainPath = ({ rooms, theme, layout }, sizes, random) => {
   const scale = tiles / curveLength;
   const placed = steps.map((step, i) => {
     const share = i / (isRing ? count : Math.max(1, count - 1));
-    const { x, y } =
-      curve[distances.findLastIndex((other) => other <= share * curveLength + ROUNDING)];
+    const { x, y } = curve[distances.findIndex((other) => other >= share * curveLength - ROUNDING)];
     return {
       ...step,
       target: { x: round(scale * (x * dx - y * dy)), y: round(scale * (x * dy + y * dx)) },

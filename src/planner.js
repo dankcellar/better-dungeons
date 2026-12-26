@@ -5,9 +5,17 @@ import planMainPath from "./main-path.js";
 import { getPlacesAtHallway, getPlacesNearby, getPlacesNextDoor } from "./places.js";
 import { createPlainRooms } from "./plain-rooms.js";
 import Random from "./random.js";
-import { Space, expand, getBounds, getFront, getSpacing, isWithin } from "./rectangles.js";
+import {
+  Space,
+  expand,
+  getBounds,
+  getFront,
+  getMiddle,
+  getSpacing,
+  isWithin,
+} from "./rectangles.js";
 import { getSuitableRooms, isPair, rateRoom } from "./room-rating.js";
-import { getRoutes } from "./routes.js";
+import { getBlock, getRoutes } from "./routes.js";
 import { getSizes, pickSize } from "./sizes.js";
 
 // How many of the most suitable drawings are tried for one place.
@@ -19,14 +27,10 @@ const TARGET_POINTS = -5;
 const HALLWAY_POINTS = -2;
 const RANDOM_POINTS = 24;
 
-// How many tiles have to be free in front of an entrance, so another room can be there.
-const WAY_OUT = 6;
-
 // The highest cost of a hallway that closes a ring or a loop. It can lead around the
 // room, so the longest side of the room comes on top. It also gets a little higher with
 // every plan that did not work.
-const MAX_RING_COST = 30;
-const MAX_LOOP_COST = 20;
+const MAX_SECOND_COST = 30;
 
 // There is about one loop for this many rooms, and it leaves out at most this many
 // steps of the main path.
@@ -38,24 +42,18 @@ const LOOP_MARGIN = 6;
 
 // With fewer entrances than this that have space in front, the next side room has to have
 // one as well. Otherwise dead ends could close the map.
-const MIN_WAYS_OUT = 4;
+const MIN_WAYS_OUT = 8;
 
 // The map grows by this share of a room when there is no place left for it. After too
 // many times without one, there is no way out of the other rooms.
 const GROWTH = 0.25;
 const MAX_GROWTHS = 30;
 
-// Most plans work the first time. Maps with 1,000 rooms need up to about 50.
+// Most plans work the first time. The hardest settings need up to about 30.
 const MAX_FAILURES = 1000;
 
 // Larger than any map.
 const FAR = 1e6;
-
-/**
- * @param {Rectangle} rectangle
- * @returns {Point}
- */
-const getMiddle = ({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 });
 
 /**
  * Puts rooms and hallways on an endless map. Every new room is placed at the end of a
@@ -136,7 +134,7 @@ class Planner {
     const starts = this.freeEntrances.filter(({ room }) => room === index - 1);
     const places = starts.flatMap((from) =>
       drawings.flatMap(({ drawing, points }) =>
-        getPlacesNearby(from, drawing, true).map((place) => {
+        getPlacesNearby(from, drawing).map((place) => {
           const { x, y } = getMiddle(place.floor);
           const distance = Math.hypot(x - target.x, y - target.y);
           return {
@@ -286,7 +284,6 @@ class Planner {
         role: "side",
         theme: neighbor.drawing.theme,
         wayCount: isLoop || isWayOutNeeded ? 2 : 1,
-        spareCount: 0,
         target: getMiddle(neighbor.floor),
         neighbor,
       });
@@ -332,7 +329,7 @@ class Planner {
     const isNextDoor = isPair(drawing.kind, this.rooms[from.room].drawing.kind);
     return [
       ...(isNextDoor ? getPlacesNextDoor(from, drawing) : []),
-      ...(from.room === this.end ? [] : getPlacesNearby(from, drawing, false)),
+      ...(from.room === this.end ? [] : getPlacesNearby(from, drawing)),
     ];
   }
 
@@ -394,24 +391,20 @@ class Planner {
    */
   findSecondHallway({ floor, entrances, step }, place, { from, hallway }) {
     const isRing = this.settings.layout === "ring";
-    const maxCost =
-      (isRing ? MAX_RING_COST : MAX_LOOP_COST) +
-      Math.max(floor.width, floor.height) +
-      this.failures;
+    const maxCost = MAX_SECOND_COST + Math.max(floor.width, floor.height) + this.failures;
     const targets = this.freeEntrances.filter(({ room }) =>
       isRing
         ? room === 0
         : (room !== from.room || hallway !== undefined) &&
           room !== this.end &&
-          Math.abs(this.rooms[room].step - step) <= MAX_LOOP_STEPS &&
-          getSpacing(this.rooms[room].floor, floor) <= maxCost,
+          Math.abs(this.rooms[room].step - step) <= MAX_LOOP_STEPS,
     );
     const own = [floor, ...place.parts];
     return entrances
       .filter((_, index) => index !== place.entrance)
       .flatMap((entrance) =>
         targets.flatMap((target) =>
-          getRoutes(entrance, target, isRing).map((route) => ({
+          getRoutes(entrance, target).map((route) => ({
             ...route,
             openings: [target, entrance],
           })),
@@ -440,14 +433,14 @@ class Planner {
   }
 
   /**
-   * Lists the entrances that have space for another room in front.
+   * Lists the entrances that have space in front for the smallest room with its walls.
    * @param {PlannedEntrance[]} entrances
    * @param {Rectangle[]} [parts] - Parts of a hallway that is not on the map yet.
    * @returns {PlannedEntrance[]}
    */
   getWaysOut(entrances, parts = []) {
     return entrances.filter((entrance) => {
-      const front = getFront(entrance, WAY_OUT);
+      const front = getBlock(entrance, this.settings.minRoomSize + 2);
       return (
         isWithin(front, this.halfPlane) &&
         this.space.isFree(front) &&

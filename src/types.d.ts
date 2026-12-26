@@ -66,10 +66,8 @@ export interface Wish {
   /** The role on the main path, or `side` beside it. A ring has its final room halfway. */
   role: "gate" | "way" | "final" | "side";
   theme: Room["theme"];
-  /** Number of hallways that lead to it. */
+  /** Number of hallways that lead to it, with one more where a loop can start. */
   wayCount: number;
-  /** Number of sides that should stay free for loops. */
-  spareCount: number;
   /** About where the middle of the room should be. */
   target: Point;
   /** The room that it is attached to. Only the first one has none. */
@@ -91,9 +89,7 @@ export interface Route {
 }
 
 /** A square in front of an entrance, where a hallway starts or ends. */
-export interface Block extends Point, Direction {
-  /** The width of the hallway. */
-  width: number;
+export interface Block extends Rectangle, Direction {
   /** Higher when the square is not in the middle of the entrance. */
   cost: number;
 }

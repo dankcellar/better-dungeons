@@ -8,11 +8,14 @@ import arcane from "./rooms/arcane.js";
 import depths from "./rooms/depths.js";
 import wilds from "./rooms/wilds.js";
 import rogues from "./rooms/rogues.js";
-import { THEMES } from "./themes.js";
+import { DIRECTIONS } from "./rectangles.js";
 
 // The rooms of every theme: kind, name and drawing.
 /** @type {Record<Theme, Record<string, Record<string, string>>>} */
 const ROOMS = { castle, garrison, crypt, temple, arcane, depths, wilds, rogues };
+
+/** All themes. */
+export const THEMES = Object.freeze(/** @type {Theme[]} */ (Object.keys(ROOMS)));
 
 /**
  * Turns rows into columns, or columns into rows.
@@ -40,12 +43,7 @@ const getDirections = (rows) => {
  * @returns {Entrance[]}
  */
 const getEntrances = (rows) =>
-  [
-    { dx: 0, dy: -1 },
-    { dx: 0, dy: 1 },
-    { dx: -1, dy: 0 },
-    { dx: 1, dy: 0 },
-  ].flatMap(({ dx, dy }) => {
+  DIRECTIONS.flatMap(({ dx, dy }) => {
     const lines = dx === 0 ? rows : transpose(rows);
     const edge = dx + dy < 0 ? 0 : lines.length - 1;
     return [...lines[edge].matchAll(/[^#]+/g)].map(({ 0: opening, index }) => ({

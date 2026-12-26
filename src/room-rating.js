@@ -1,5 +1,6 @@
 /** @import { Drawing, PlannedRoom, Wish } from "./types.js" */
 /** @import Random from "./random.js" */
+import { getMiddle } from "./rectangles.js";
 
 // Themes and kinds of rooms that go well next to each other. Every pair is listed once.
 /** @type {Record<string, (string | null)[]>} */
@@ -53,11 +54,11 @@ export const isPair = (a, b) =>
  * never at the end of a way. Some sizes have no such room, and then others have to do.
  * @param {Drawing[]} drawings
  * @param {Wish["role"]} role
- * @param {number} wayCount - Number of hallways that lead to the place: 1 or 2.
+ * @param {number} wayCount - Number of hallways that lead to the place.
  * @returns {Drawing[]} At least one of the drawings.
  */
 export const getSuitableRooms = (drawings, role, wayCount) => {
-  const leading = drawings.filter(({ sideCount }) => sideCount >= wayCount);
+  const leading = drawings.filter(({ sideCount }) => sideCount >= Math.min(2, wayCount));
   const special = leading.filter(({ kind }) => kind === role);
   const normal = leading.filter(
     ({ kind }) => kind !== "gate" && kind !== "final" && (kind !== "link" || wayCount > 1),
@@ -75,14 +76,15 @@ export const getSuitableRooms = (drawings, role, wayCount) => {
  * @returns {number} Points, higher is better.
  */
 export const rateRoom = ({ theme, kind, sideCount }, wish, copies, kindCount, random) => {
-  const { role, wayCount, spareCount, target, neighbor } = wish;
+  const { role, wayCount, target, neighbor } = wish;
   const isOnWay = role === "way";
-  const isNearCopy = copies.some(
-    ({ floor }) => Math.hypot(floor.x - target.x, floor.y - target.y) < MIN_COPY_DISTANCE,
-  );
+  const isNearCopy = copies.some(({ floor }) => {
+    const { x, y } = getMiddle(floor);
+    return Math.hypot(x - target.x, y - target.y) < MIN_COPY_DISTANCE;
+  });
   // Every hallway should have its own side of the room, without closed entrances on the
   // other sides.
-  const unusedSides = sideCount - wayCount - spareCount;
+  const unusedSides = sideCount - wayCount;
 
   // The points for each reason, and how often it counts.
   /** @type {[number, number | boolean][]} */

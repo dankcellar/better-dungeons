@@ -5,7 +5,7 @@ import getSettings from "./options.js";
 import createPlan from "./planner.js";
 
 export { LAYOUTS } from "./options.js";
-export { THEMES } from "./themes.js";
+export { THEMES } from "./drawings.js";
 export { TILES } from "./tiles.js";
 
 // See index.d.ts for what these do.

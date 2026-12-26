@@ -1,6 +1,14 @@
 /** @import { Point, Rectangle } from "../index.js" */
 /** @import { Direction } from "./types.js" */
 
+/** @type {Direction[]} */
+export const DIRECTIONS = [
+  { dx: 0, dy: -1 },
+  { dx: 0, dy: 1 },
+  { dx: -1, dy: 0 },
+  { dx: 1, dy: 0 },
+];
+
 // Size of the squares that a Space sorts its rectangles into.
 const SQUARE_SIZE = 24;
 
@@ -27,6 +35,12 @@ export const getTiles = ({ x, y, width, height }) => {
   }
   return tiles;
 };
+
+/**
+ * @param {Rectangle} rectangle
+ * @returns {Point}
+ */
+export const getMiddle = ({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 });
 
 /**
  * Finds the smallest rectangle around others.

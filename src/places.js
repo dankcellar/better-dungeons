@@ -28,11 +28,10 @@ const listPlaces = (drawing, getWays) =>
  * Lists the places for a new room at the end of a short hallway.
  * @param {Entrance} from - The entrance where the hallway starts.
  * @param {Drawing} drawing
- * @param {boolean} isMain - True for the main path.
  * @returns {Place[]}
  */
-export const getPlacesNearby = (from, drawing, isMain) =>
-  listPlaces(drawing, (to) => getRoutesToNewRoom(from, to, isMain));
+export const getPlacesNearby = (from, drawing) =>
+  listPlaces(drawing, (to) => getRoutesToNewRoom(from, to));
 
 /**
  * Lists the places for a new room that shares a wall with another one. The doorway is in

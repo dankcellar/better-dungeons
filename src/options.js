@@ -1,7 +1,7 @@
 /** @import { DungeonOptions } from "../index.js" */
 /** @import { Settings } from "./types.js" */
+import { THEMES } from "./drawings.js";
 import { SIDES, getSizes } from "./sizes.js";
-import { THEMES } from "./themes.js";
 
 // The layouts, and how many rooms they need. A ring or a loop needs a few to lead around.
 const MIN_ROOMS = { path: 1, loops: 4, ring: 3 };
