@@ -1,16 +1,11 @@
-/** @import { Drawing, Entrance, Layout, OpenEntrance, Place, Plan, PlannedHallway, PlannedRoom, RatedPlace, SecondHallway, Settings, Size, Spot } from "./types.js" */
+/** @import { Direction, Drawing, Place, Plan, PlannedEntrance, PlannedHallway, PlannedRoom, Settings, Size, Spot, Wish } from "./types.js" */
 /** @import { Point, Rectangle } from "../index.js" */
-/** @import Random from "./random.js" */
-import { getDrawings, getLayouts } from "./drawings.js";
+import { getDrawings, getTurned } from "./drawings.js";
 import planMainPath from "./main-path.js";
-import {
-  getPlacesAtHallway,
-  getPlacesNearby,
-  getPlacesNextDoor,
-  placeEntrances,
-} from "./places.js";
+import { getPlacesAtHallway, getPlacesNearby, getPlacesNextDoor } from "./places.js";
 import { createPlainRooms } from "./plain-rooms.js";
-import { Space, expand, getBounds, getSpacing, isWithin } from "./rectangles.js";
+import Random from "./random.js";
+import { Space, expand, getBounds, getFront, getSpacing, isWithin } from "./rectangles.js";
 import { getSuitableRooms, isPair, rateRoom } from "./room-rating.js";
 import { getRoutes } from "./routes.js";
 import { getSizes, pickSize } from "./sizes.js";
@@ -19,8 +14,7 @@ import { getSizes, pickSize } from "./sizes.js";
 const MAX_DRAWINGS = 8;
 
 // How much every tile counts when a place for a room of the main path is chosen: the
-// distance from where the room should be, and the hallway. See POINTS in
-// room-rating.js for the drawing.
+// distance from where the room should be, and the hallway. See rateRoom() for the drawing.
 const TARGET_POINTS = -5;
 const HALLWAY_POINTS = -2;
 const RANDOM_POINTS = 24;
@@ -64,29 +58,6 @@ const FAR = 1e6;
 const getMiddle = ({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 });
 
 /**
- * Lists the entrances of a room that nothing leads to yet.
- * @param {PlannedRoom} room
- * @returns {PlannedRoom["entrances"]}
- */
-const getFreeEntrances = ({ entrances }) => entrances.filter(({ isUsed }) => !isUsed);
-
-/**
- * Finds the tiles in front of an entrance.
- * @param {Entrance} entrance
- * @param {number} length - How far they go.
- * @returns {Rectangle}
- */
-const getFront = ({ cells, dx, dy }, length) =>
-  getBounds(
-    [1, length].map((tiles) => ({
-      x: cells[0].x + dx * tiles,
-      y: cells[0].y + dy * tiles,
-      width: dx === 0 ? cells.length : 1,
-      height: dy === 0 ? cells.length : 1,
-    })),
-  );
-
-/**
  * Puts rooms and hallways on an endless map. Every new room is placed at the end of a
  * short hallway, at the side of a hallway or right next to another room. So there are
  * always as many rooms as wanted, and every hallway leads from entrance to entrance.
@@ -110,6 +81,9 @@ class Planner {
     this.rooms = [];
     /** @type {PlannedHallway[]} */
     this.hallways = [];
+    // The entrances that something can still lead to.
+    /** @type {PlannedEntrance[]} */
+    this.freeEntrances = [];
     // The rooms that have the same drawing, by name.
     /** @type {Map<string | null, PlannedRoom[]>} */
     this.copies = new Map();
@@ -125,17 +99,16 @@ class Planner {
 
   /** @returns {Plan | null} The plan, or null when a room has no place. */
   create() {
-    // When a room of the main path does not fit, a smaller one often does.
     const isDone =
-      this.steps.every(({ size, smallSizes }, index) =>
-        [size, ...smallSizes].some((other) => this.addPathRoom(index, other)),
-      ) &&
+      this.steps.every(({ sizes }, index) => sizes.some((size) => this.addPathRoom(index, size))) &&
       this.addLoops() &&
       this.addSideRooms();
     return isDone
       ? {
+          settings: this.settings,
           rooms: this.rooms,
           hallways: this.hallways,
+          bounds: this.getUsedBounds(),
           pathLength: this.steps.length,
           end: this.end,
         }
@@ -149,28 +122,19 @@ class Planner {
    * @returns {boolean} False when it has no place.
    */
   addPathRoom(index, size) {
-    const { role, theme, target } = this.steps[index];
-    const isRing = this.settings.layout === "ring";
+    const step = this.steps[index];
+    const { target } = step;
     const isLast = index === this.steps.length - 1;
-    const wayCount = isRing || (index > 0 && !isLast) ? 2 : 1;
-    // Loops need entrances that the main path leaves free.
-    const spareCount = this.settings.layout === "loops" && !isLast ? 1 : 0;
     const next = this.steps[(index + 1) % this.steps.length].target;
-    const drawings = this.rateDrawings(this.listDrawings(size), {
-      theme,
-      role,
-      wayCount,
-      spareCount,
-      neighbors: this.rooms.slice(-1),
-      position: target,
-    });
+    const neighbor = this.rooms[index - 1];
+    const drawings = this.rateDrawings(this.listDrawings(size), { ...step, neighbor });
     if (index === 0) {
-      this.addFirstRoom(drawings[0].drawing, next, wayCount);
+      this.addFirstRoom(drawings[0].drawing, next, step.wayCount);
       return true;
     }
 
-    const parent = index - 1;
-    const places = getFreeEntrances(this.rooms[parent]).flatMap((from) =>
+    const starts = this.freeEntrances.filter(({ room }) => room === index - 1);
+    const places = starts.flatMap((from) =>
       drawings.flatMap(({ drawing, points }) =>
         getPlacesNearby(from, drawing, true).map((place) => {
           const { x, y } = getMiddle(place.floor);
@@ -181,35 +145,22 @@ class Planner {
             points:
               points +
               TARGET_POINTS * distance +
-              HALLWAY_POINTS * place.route.cost +
+              HALLWAY_POINTS * place.cost +
               RANDOM_POINTS * this.random.next(),
           };
         }),
       ),
     );
     places.sort((a, b) => b.points - a.points);
-    /** @type {SecondHallway | null} */
-    let closing = null;
-    const found = places.find(({ place }) => {
-      if (!this.isFreePlace(place)) {
-        return false;
-      }
-      if (!isLast) {
-        const { x, y } = getMiddle(place.floor);
-        return this.getWaysOut(place).some(
-          ({ dx, dy }) => dx * (next.x - x) + dy * (next.y - y) > 0,
-        );
-      }
-      closing = isRing
-        ? this.findSecondHallway(place, [0], true, MAX_RING_COST + size.long + this.failures)
-        : null;
-      return !isRing || closing !== null;
+    return places.some(({ place, from }) => {
+      const { x, y } = getMiddle(place.floor);
+      const isTowardsNext = (/** @type {Direction} */ { dx, dy }) =>
+        dx * (next.x - x) + dy * (next.y - y) > 0;
+      return this.tryPlace(place, { from }, index, {
+        isWayOut: isLast ? undefined : isTowardsNext,
+        isClosing: isLast && this.settings.layout === "ring",
+      });
     });
-    if (found === undefined) {
-      return false;
-    }
-    this.addRoom(found.place, index, { parent, from: found.from }, closing);
-    return true;
   }
 
   /**
@@ -220,88 +171,23 @@ class Planner {
    */
   addFirstRoom(drawing, next, wayCount) {
     const { dx, dy } = this.direction;
-    const rateLayout = (/** @type {Layout} */ { entrances }) => {
+    const rate = (/** @type {Drawing} */ { entrances }) => {
       const ways = entrances.filter((way) => way.dx * dx + way.dy * dy >= 0);
       return ways.length < wayCount
         ? -FAR
         : Math.max(...ways.map((way) => way.dx * next.x + way.dy * next.y));
     };
-    const [layout] = this.random
-      .shuffle(getLayouts(drawing))
-      .sort((a, b) => rateLayout(b) - rateLayout(a));
-    const x = -Math.round(layout.width / 2);
-    const y = -Math.round(layout.height / 2);
-    const floor = { x, y, width: layout.width, height: layout.height };
-    this.addRoom({ drawing, layout, entrance: -1, floor, route: { parts: [], cost: 0 } }, 0);
+    const [turned] = this.random.shuffle(getTurned(drawing)).sort((a, b) => rate(b) - rate(a));
+    const { width, height } = turned;
+    const floor = { x: -Math.round(width / 2), y: -Math.round(height / 2), width, height };
+    this.addRoom(this.createRoom(turned, floor, 0));
 
-    // No other room is further out than the first one, so it is at the edge of the map.
-    this.halfPlane = {
-      ...this.halfPlane,
-      ...(dx !== 0 && { x: dx > 0 ? floor.x : floor.x + floor.width - 2 * FAR }),
-      ...(dy !== 0 && { y: dy > 0 ? floor.y : floor.y + floor.height - 2 * FAR }),
-    };
-  }
-
-  /**
-   * Tells if there is space for another room in front of an entrance.
-   * @param {Entrance} entrance
-   * @param {Rectangle[]} [others] - More rectangles that have to stay free.
-   * @returns {boolean}
-   */
-  isWayOut(entrance, others = []) {
-    const front = getFront(entrance, WAY_OUT);
-    return (
-      isWithin(front, this.halfPlane) &&
-      this.space.isFree(front) &&
-      others.every((other) => getSpacing(other, front) >= 1)
-    );
-  }
-
-  /**
-   * Lists the entrances of a new room where the way can go on.
-   * @param {Place} place
-   * @returns {Entrance[]}
-   */
-  getWaysOut({ layout, entrance, floor, route }) {
-    return placeEntrances(layout, floor).filter(
-      (other, index) => index !== entrance && this.isWayOut(other, route.parts),
-    );
-  }
-
-  /**
-   * Finds the best hallway from another entrance of a new room to one of some rooms.
-   * @param {Place} place
-   * @param {number[]} others - Indexes of the rooms where it can lead.
-   * @param {boolean} isMain - True for the main path.
-   * @param {number} maxCost
-   * @returns {SecondHallway | null}
-   */
-  findSecondHallway({ layout, entrance, floor, route }, others, isMain, maxCost) {
-    const own = [floor, ...route.parts];
-    /** @type {SecondHallway | null} */
-    let best = null;
-    let bestCost = maxCost;
-    placeEntrances(layout, floor).forEach((from, index) => {
-      if (index === entrance) {
-        return;
-      }
-      others.forEach((room) => {
-        getFreeEntrances(this.rooms[room]).forEach((to) => {
-          getRoutes(from, to, isMain).forEach(({ parts, cost }) => {
-            if (
-              cost < bestCost &&
-              parts.every(
-                (part) => this.isFree(part) && own.every((other) => getSpacing(part, other) >= 1),
-              )
-            ) {
-              best = { entrance: index, room, to, parts };
-              bestCost = cost;
-            }
-          });
-        });
-      });
-    });
-    return best;
+    // No other room is further out than this one, so it is at the edge of the map. It lies
+    // around 0,0, and everything else ahead of that.
+    this.halfPlane = getBounds([
+      floor,
+      { ...this.halfPlane, x: (dx - 1) * FAR, y: (dy - 1) * FAR },
+    ]);
   }
 
   /**
@@ -355,7 +241,7 @@ class Planner {
    */
   addSideRooms() {
     this.bounds = this.getUsedBounds();
-    /** @type {Set<OpenEntrance | Rectangle>} */
+    /** @type {Set<Rectangle>} */
     const tried = new Set();
     return this.pickSizes(this.settings.rooms - this.rooms.length, "sideWeight")
       .sort((a, b) => b.short * b.long - a.short * a.long)
@@ -379,60 +265,42 @@ class Planner {
    * Adds a room beside the main path, at the first random spot where one fits.
    * @param {Size} size
    * @param {boolean} isLoop - True when a second hallway has to lead to another room.
-   * @param {Set<OpenEntrance | Rectangle>} [tried] - Spots without a place for this size.
+   * @param {Set<Rectangle>} [tried] - The entrances and parts of hallways without a place
+   *   for this size.
    * @returns {boolean} False when there is no place for it.
    */
   addSideRoom(size, isLoop, tried = new Set()) {
-    // A loop never leads into the final room.
-    const spots = this.getSpots().filter(({ parent }) => !isLoop || parent !== this.end);
-    const waysOut = spots.filter(
-      ({ parent, from }) => parent !== this.end && from !== undefined && this.isWayOut(from),
-    ).length;
+    const waysOut = this.getWaysOut(this.freeEntrances.filter(({ room }) => room !== this.end));
     const left = this.settings.rooms - this.rooms.length;
-    const isWayOutNeeded = waysOut < Math.min(MIN_WAYS_OUT, left - 1);
-    const untried = spots.filter(({ from, part }) =>
-      from === undefined ? !tried.has(part) : !tried.has(from) && this.isFree(getFront(from, 2)),
-    );
+    const isWayOutNeeded = waysOut.length < Math.min(MIN_WAYS_OUT, left - 1);
+    const spots = this.getSpots()
+      // A loop never leads into the final room.
+      .filter(({ from }) => !isLoop || from.room !== this.end)
+      .filter(({ from, part }) => !tried.has(part ?? from))
+      .filter(({ from, part }) => part !== undefined || this.isFree(getFront(from, 2)));
     const listed = this.listDrawings(size);
-    return this.random.shuffle(untried).some((spot) => {
-      tried.add(spot.from ?? spot.part);
-      const parent = this.rooms[spot.parent];
+    return this.random.shuffle(spots).some((spot) => {
+      tried.add(spot.part ?? spot.from);
+      const neighbor = this.rooms[spot.from.room];
       const drawings = this.rateDrawings(listed, {
-        theme: parent.theme,
-        role: null,
+        role: "side",
+        theme: neighbor.drawing.theme,
         wayCount: isLoop || isWayOutNeeded ? 2 : 1,
         spareCount: 0,
-        neighbors: [parent],
-        position: getMiddle(parent.floor),
+        target: getMiddle(neighbor.floor),
+        neighbor,
       });
-      return drawings.some(({ drawing }) => {
-        /** @type {SecondHallway | null} */
-        let second = null;
-        const place = this.random
+      return drawings.some(({ drawing }) =>
+        this.random
           .shuffle(this.getPlaces(spot, drawing))
-          .sort((a, b) => a.route.cost - b.route.cost)
-          .find((other) => {
-            if (
-              !this.isFreePlace(other) ||
-              (isWayOutNeeded && this.getWaysOut(other).length === 0)
-            ) {
-              return false;
-            }
-            second = isLoop ? this.findLoop(other, spot) : null;
-            return !isLoop || second !== null;
-          });
-        if (place === undefined) {
-          return false;
-        }
-        this.addRoom(place, parent.step, spot, second);
-        if (spot.from !== undefined && spot.parent === this.end) {
-          // The dungeon ends here, so nothing else leads on from a room behind the final one.
-          this.rooms[this.rooms.length - 1].entrances.forEach((other) => {
-            other.isUsed = true;
-          });
-        }
-        return true;
-      });
+          .sort((a, b) => a.cost - b.cost)
+          .some((place) =>
+            this.tryPlace(place, spot, neighbor.step, {
+              isWayOut: isWayOutNeeded ? () => true : undefined,
+              isClosing: isLoop,
+            }),
+          ),
+      );
     });
   }
 
@@ -443,11 +311,9 @@ class Planner {
    */
   getSpots() {
     return [
-      ...this.rooms.flatMap((room, parent) =>
-        getFreeEntrances(room).map((from) => ({ parent, from })),
-      ),
+      ...this.freeEntrances.map((from) => ({ from })),
       ...this.hallways.flatMap((hallway) =>
-        hallway.parts.map((part) => ({ parent: hallway.openings[0].room, hallway, part })),
+        hallway.parts.map((part) => ({ from: hallway.openings[0], hallway, part })),
       ),
     ];
   }
@@ -458,35 +324,106 @@ class Planner {
    * @param {Drawing} drawing
    * @returns {Place[]}
    */
-  getPlaces({ parent, from, part }, drawing) {
+  getPlaces({ from, part }, drawing) {
     if (part !== undefined) {
       return getPlacesAtHallway(part, drawing);
     }
     // No hallway leads on from the final room, but a vault can lie right behind it.
+    const isNextDoor = isPair(drawing.kind, this.rooms[from.room].drawing.kind);
     return [
-      ...(isPair(drawing.kind, this.rooms[parent].kind) ? getPlacesNextDoor(from, drawing) : []),
-      ...(parent === this.end ? [] : getPlacesNearby(from, drawing, false)),
+      ...(isNextDoor ? getPlacesNextDoor(from, drawing) : []),
+      ...(from.room === this.end ? [] : getPlacesNearby(from, drawing, false)),
     ];
   }
 
   /**
-   * Finds a second hallway for a side room, so there are two ways around the map.
+   * Adds a room at a place, if there is enough space for it and for all that it needs.
    * @param {Place} place
-   * @param {Spot} spot - Where the side room is attached.
-   * @returns {SecondHallway | null}
+   * @param {Spot} spot - What it is attached to.
+   * @param {number} step - The step of the main path where the way to it starts.
+   * @param {object} needs
+   * @param {(entrance: Direction) => boolean} [needs.isWayOut] - Tells if the way can go on
+   *   from an entrance with space in front. Without it, the way can end here.
+   * @param {boolean} needs.isClosing - True when a second hallway has to close a ring or a
+   *   loop.
+   * @returns {boolean} False when there is not enough space.
    */
-  findLoop(place, { parent, from }) {
-    const { step } = this.rooms[parent];
-    const { width, height } = place.floor;
-    const maxCost = MAX_LOOP_COST + Math.max(width, height) + this.failures;
-    const others = [...this.rooms.keys()].filter(
-      (room) =>
-        (room !== parent || from === undefined) &&
-        room !== this.end &&
-        Math.abs(this.rooms[room].step - step) <= MAX_LOOP_STEPS &&
-        getSpacing(this.rooms[room].floor, place.floor) <= maxCost,
+  tryPlace(place, spot, step, { isWayOut, isClosing }) {
+    const { drawing, floor, parts } = place;
+    const hasSpace =
+      this.isFree(floor) &&
+      parts.every((part) => getSpacing(part, floor) >= 1 && this.isFree(part));
+    if (!hasSpace) {
+      return false;
+    }
+    const room = this.createRoom(drawing, floor, step);
+    if (isWayOut !== undefined && !this.getWaysOut(room.entrances, parts).some(isWayOut)) {
+      return false;
+    }
+    const second = isClosing ? this.findSecondHallway(room, place, spot) : undefined;
+    if (isClosing && second === undefined) {
+      return false;
+    }
+
+    this.addRoom(room);
+    const { from, hallway } = spot;
+    const entrance = room.entrances[place.entrance];
+    if (hallway !== undefined) {
+      hallway.openings.push(entrance);
+      this.closeEntrances([entrance]);
+    } else {
+      this.addHallway({ parts, openings: [from, entrance] });
+      if (parts.length === 0 && from.room === this.end) {
+        // The dungeon ends here, so nothing else leads on from a vault behind the final room.
+        this.closeEntrances(room.entrances);
+      }
+    }
+    if (second !== undefined) {
+      this.addHallway(second);
+    }
+    return true;
+  }
+
+  /**
+   * Finds the best second hallway for a new room: to the first room in a ring, or else to
+   * a room nearby, so there are two ways around the map.
+   * @param {PlannedRoom} room
+   * @param {Place} place - Where it is.
+   * @param {Spot} spot - What it is attached to.
+   * @returns {PlannedHallway | undefined}
+   */
+  findSecondHallway({ floor, entrances, step }, place, { from, hallway }) {
+    const isRing = this.settings.layout === "ring";
+    const maxCost =
+      (isRing ? MAX_RING_COST : MAX_LOOP_COST) +
+      Math.max(floor.width, floor.height) +
+      this.failures;
+    const targets = this.freeEntrances.filter(({ room }) =>
+      isRing
+        ? room === 0
+        : (room !== from.room || hallway !== undefined) &&
+          room !== this.end &&
+          Math.abs(this.rooms[room].step - step) <= MAX_LOOP_STEPS &&
+          getSpacing(this.rooms[room].floor, floor) <= maxCost,
     );
-    return this.findSecondHallway(place, others, false, maxCost);
+    const own = [floor, ...place.parts];
+    return entrances
+      .filter((_, index) => index !== place.entrance)
+      .flatMap((entrance) =>
+        targets.flatMap((target) =>
+          getRoutes(entrance, target, isRing).map((route) => ({
+            ...route,
+            openings: [target, entrance],
+          })),
+        ),
+      )
+      .filter(({ cost }) => cost < maxCost)
+      .sort((a, b) => a.cost - b.cost)
+      .find(({ parts }) =>
+        parts.every(
+          (part) => own.every((other) => getSpacing(part, other) >= 1) && this.isFree(part),
+        ),
+      );
   }
 
   /**
@@ -503,14 +440,20 @@ class Planner {
   }
 
   /**
-   * Tells if a new room and its hallway can be there.
-   * @param {Place} place
-   * @returns {boolean}
+   * Lists the entrances that have space for another room in front.
+   * @param {PlannedEntrance[]} entrances
+   * @param {Rectangle[]} [parts] - Parts of a hallway that is not on the map yet.
+   * @returns {PlannedEntrance[]}
    */
-  isFreePlace({ floor, route: { parts } }) {
-    return (
-      this.isFree(floor) && parts.every((part) => getSpacing(part, floor) >= 1 && this.isFree(part))
-    );
+  getWaysOut(entrances, parts = []) {
+    return entrances.filter((entrance) => {
+      const front = getFront(entrance, WAY_OUT);
+      return (
+        isWithin(front, this.halfPlane) &&
+        this.space.isFree(front) &&
+        parts.every((part) => getSpacing(part, front) >= 1)
+      );
+    });
   }
 
   /**
@@ -528,87 +471,76 @@ class Planner {
   /**
    * Finds the drawings that suit a place best.
    * @param {Drawing[]} listed
-   * @param {Omit<RatedPlace, "kindCount">} place
+   * @param {Wish} wish
    * @returns {{drawing: Drawing, points: number}[]} From the best to the worst.
    */
-  rateDrawings(listed, place) {
-    const drawings = getSuitableRooms(listed, place.role, place.wayCount);
+  rateDrawings(listed, wish) {
+    const drawings = getSuitableRooms(listed, wish.role, wish.wayCount);
     // Rooms of another theme are only an option when there are too few left.
     const unused = drawings.filter(
-      (drawing) => drawing.theme === place.theme && !this.copies.has(drawing.name),
+      ({ name, theme }) => theme === wish.theme && !this.copies.has(name),
     );
     return (unused.length < MAX_DRAWINGS ? drawings : unused)
       .map((drawing) => {
-        const kindCount = this.kindCounts.get(`${place.theme} ${drawing.kind}`) ?? 0;
         const copies = this.copies.get(drawing.name) ?? [];
-        return {
-          drawing,
-          points: rateRoom(drawing, { ...place, kindCount }, copies, this.random),
-        };
+        const kindCount = this.kindCounts.get(`${wish.theme} ${drawing.kind}`) ?? 0;
+        return { drawing, points: rateRoom(drawing, wish, copies, kindCount, this.random) };
       })
       .sort((a, b) => b.points - a.points)
       .slice(0, MAX_DRAWINGS);
   }
 
   /**
-   * Adds a room, and the hallways that lead to it.
-   * @param {Place} place
+   * Creates a room that is not on the map yet.
+   * @param {Drawing} drawing
+   * @param {Rectangle} floor
    * @param {number} step - The step of the main path where the way to it starts.
-   * @param {Spot} [spot] - Where it is attached. Only the first room has none.
-   * @param {SecondHallway | null} [second]
+   * @returns {PlannedRoom}
    */
-  addRoom({ drawing, layout, entrance, floor, route }, step, spot, second) {
-    const { name, theme, kind } = drawing;
-    const entrances = placeEntrances(layout, floor).map((other) => ({ ...other, isUsed: false }));
-    const room = this.rooms.length;
-    this.rooms.push({ name, theme, kind, rows: layout.rows, floor, entrances, step });
+  createRoom(drawing, floor, step) {
+    const entrances = drawing.entrances.map((entrance) => ({
+      ...entrance,
+      x: floor.x + entrance.x,
+      y: floor.y + entrance.y,
+      room: this.rooms.length,
+    }));
+    return { drawing, floor, entrances, step };
+  }
+
+  /** @param {PlannedRoom} room */
+  addRoom(room) {
+    const { name, theme, kind } = room.drawing;
+    this.rooms.push(room);
+    this.freeEntrances.push(...room.entrances);
+    this.space.add(room.floor);
     if (name !== null) {
-      this.copies.set(name, [...(this.copies.get(name) ?? []), this.rooms[room]]);
+      this.copies.set(name, [...(this.copies.get(name) ?? []), room]);
     }
     const key = `${theme} ${kind}`;
     this.kindCounts.set(key, (this.kindCounts.get(key) ?? 0) + 1);
-    this.space.add(floor);
-
-    if (spot?.hallway !== undefined) {
-      entrances[entrance].isUsed = true;
-      spot.hallway.openings.push({ room, entrance: entrances[entrance] });
-    } else if (spot?.from !== undefined) {
-      this.addHallway(route.parts, spot.parent, spot.from, room, entrances[entrance]);
-    }
-    if (second) {
-      this.addHallway(second.parts, second.room, second.to, room, entrances[second.entrance]);
-    }
   }
 
-  /**
-   * Adds a hallway between two rooms.
-   * @param {Rectangle[]} parts - Its straight parts, or none for a doorway in a wall that
-   *   the rooms share.
-   * @param {number} a - Index of the first room.
-   * @param {OpenEntrance} from - Its entrance.
-   * @param {number} b - Index of the second room.
-   * @param {OpenEntrance} to - Its entrance.
-   */
-  addHallway(parts, a, from, b, to) {
-    from.isUsed = true;
-    to.isUsed = true;
-    const openings = [
-      { room: a, entrance: from },
-      { room: b, entrance: to },
-    ];
-    this.hallways.push({ parts, openings });
-    parts.forEach((part) => this.space.add(part));
+  /** @param {PlannedHallway} hallway - A hallway between two rooms on the map. */
+  addHallway(hallway) {
+    this.hallways.push(hallway);
+    hallway.parts.forEach((part) => this.space.add(part));
+    this.closeEntrances(hallway.openings);
+  }
+
+  /** @param {PlannedEntrance[]} entrances - Entrances that nothing else may lead to. */
+  closeEntrances(entrances) {
+    this.freeEntrances = this.freeEntrances.filter((other) => !entrances.includes(other));
   }
 }
 
 /**
  * Plans the rooms and hallways of a dungeon.
  * @param {Settings} settings
- * @param {Random} random
  * @returns {Plan}
  * @throws {Error} When no plan works.
  */
-const createPlan = (settings, random) => {
+const createPlan = (settings) => {
+  const random = new Random(String(settings.seed));
   // The main path can run into a dead end, and then another one is planned.
   for (let failures = 0; failures < MAX_FAILURES; failures += 1) {
     const plan = new Planner(settings, random, failures).create();

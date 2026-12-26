@@ -1,9 +1,10 @@
 /** @import { Point, Room } from "../index.js" */
-/** @import { Settings, SizeRange, Step } from "./types.js" */
+/** @import { Direction, Settings, SizeRange, Step } from "./types.js" */
 /** @import Random from "./random.js" */
 import { getDrawings } from "./drawings.js";
+import { isPair } from "./room-rating.js";
 import { pickSize } from "./sizes.js";
-import { THEMES, isMatchingTheme } from "./themes.js";
+import { THEMES } from "./themes.js";
 
 // About how many tiles a hallway of the main path adds between two rooms.
 const HALLWAY_TILES = 5;
@@ -47,8 +48,8 @@ const round = (value) => Math.round(value / ROUNDING) * ROUNDING;
  */
 const getAverage = (sizes, weight, getValue) => {
   const total = sizes.reduce((sum, size) => sum + size[weight], 0);
-  return sizes.reduce((sum, { short, long, [weight]: count }) => {
-    const value = getValue((short.min + short.max) / 2, (long.min + long.max) / 2);
+  return sizes.reduce((sum, { min, max, [weight]: count }) => {
+    const value = getValue((min.short + max.short) / 2, (min.long + max.long) / 2);
     return sum + (value * count) / total;
   }, 0);
 };
@@ -100,7 +101,7 @@ const chooseThemes = (theme, count, random) => {
   let last = random.pick(THEMES);
   const themes = [last];
   while (themes.length < count) {
-    const matching = THEMES.filter((next) => isMatchingTheme(last, next));
+    const matching = THEMES.filter((next) => isPair(last, next));
     const unused = matching.filter((next) => !themes.includes(next));
     last = random.pick(unused.length > 0 ? unused : matching);
     themes.push(last);
@@ -114,7 +115,7 @@ const chooseThemes = (theme, count, random) => {
  * @param {Settings} settings
  * @param {SizeRange[]} sizes - Sizes from getSizes().
  * @param {Random} random
- * @returns {{steps: Step[], direction: {dx: number, dy: number}}} The rooms from the first
+ * @returns {{steps: Step[], direction: Direction}} The rooms from the first
  *   one to the last one, and the direction from the start to the other side of the map.
  */
 const planMainPath = ({ rooms, theme, layout }, sizes, random) => {
@@ -134,7 +135,6 @@ const planMainPath = ({ rooms, theme, layout }, sizes, random) => {
   const count = Math.min(
     rooms,
     Math.max(
-      3,
       Math.round(MIN_PATH_LENGTH * Math.sqrt(rooms)),
       Math.min(Math.round(MAX_PATH_SHARE * rooms), Math.round((curveLength * mapSide) / roomTiles)),
     ),
@@ -150,10 +150,12 @@ const planMainPath = ({ rooms, theme, layout }, sizes, random) => {
     } else if (step === 0) {
       role = "gate";
     }
+    const isLast = step === count - 1;
+    const wayCount = isRing || (step > 0 && !isLast) ? 2 : 1;
     const stepTheme = themes[Math.floor((step * themes.length) / count)];
-    const suitable = sizes.filter(({ short, long }) =>
-      getDrawings({ short: short.min, long: long.min }, stepTheme).some(
-        ({ kind, sideCount }) => kind === role && (!isRing || sideCount > 1),
+    const suitable = sizes.filter(({ min }) =>
+      getDrawings(min, stepTheme).some(
+        ({ kind, sideCount }) => kind === role && sideCount >= wayCount,
       ),
     );
     const options = suitable.length > 0 ? suitable : sizes;
@@ -161,12 +163,15 @@ const planMainPath = ({ rooms, theme, layout }, sizes, random) => {
       role === "final"
         ? random.pick(options.slice(0, FINAL_SIZES))
         : random.pick(options, ({ pathWeight }) => pathWeight);
-    const smallSizes = options.map(({ short, long }) => ({ short: short.min, long: long.min }));
+    // When a room does not fit, a smaller one often does.
+    const smallestFirst = options.map(({ min }) => min).reverse();
     return {
       role,
       theme: stepTheme,
-      size: pickSize(range, random),
-      smallSizes: smallSizes.reverse(),
+      wayCount,
+      // Loops need entrances that the main path leaves free.
+      spareCount: layout === "loops" && !isLast ? 1 : 0,
+      sizes: [pickSize(range, random), ...smallestFirst],
     };
   });
 
@@ -175,7 +180,7 @@ const planMainPath = ({ rooms, theme, layout }, sizes, random) => {
   const direction = random.pick(DIRECTIONS);
   const { dx, dy } = direction;
   const tiles = steps.reduce(
-    (sum, { size }) => sum + (size.short + size.long) / 2 + HALLWAY_TILES,
+    (sum, { sizes: [{ short, long }] }) => sum + (short + long) / 2 + HALLWAY_TILES,
     0,
   );
   const scale = tiles / curveLength;

@@ -1,9 +1,6 @@
-/** @import { Point, Rectangle } from "../index.js" */
-/** @import { Entrance, Route } from "./types.js" */
-import { getBounds } from "./rectangles.js";
-
-// A route is a list of points: where the hallway starts, its corners, and where it ends.
-// A point is the top left tile of a square block that is as wide as the hallway.
+/** @import { Point } from "../index.js" */
+/** @import { Block, Direction, Entrance, Route } from "./types.js" */
+import { getBounds, getFront } from "./rectangles.js";
 
 // How far a hallway goes to a new room: straight, before a corner and after it.
 const MAX_STRAIGHT = 6;
@@ -18,11 +15,27 @@ const OFF_CENTER_COST = 3;
 /**
  * Moves a point.
  * @param {Point} point
- * @param {{dx: number, dy: number}} direction
+ * @param {Direction} direction
  * @param {number} tiles
  * @returns {Point}
  */
 const move = ({ x, y }, { dx, dy }, tiles) => ({ x: x + dx * tiles, y: y + dy * tiles });
+
+/**
+ * Tells if two directions lead towards each other.
+ * @param {Direction} a
+ * @param {Direction} b
+ * @returns {boolean}
+ */
+export const isFacing = (a, b) => a.dx === -b.dx && a.dy === -b.dy;
+
+/**
+ * @param {number} min
+ * @param {number} max
+ * @returns {number[]} The whole numbers from min to max.
+ */
+const getNumbers = (min, max) =>
+  Array.from({ length: Math.max(0, max - min + 1) }, (_, i) => min + i);
 
 /**
  * Chooses the width of a hallway, so it lies in the middle of its entrances if possible.
@@ -31,12 +44,11 @@ const move = ({ x, y }, { dx, dy }, tiles) => ({ x: x + dx * tiles, y: y + dy * 
  * @param {boolean} isMain - True for the main path, which has wide hallways.
  * @returns {number} 2 or 3 tiles.
  */
-export const getHallwayWidth = (a, b, isMain) => {
-  const [narrow, wide] = [a.cells.length, b.cells.length].sort((x, y) => x - y);
-  if (wide === 2 && (narrow === 2 || !isMain)) {
-    return 2;
-  }
-  return 3;
+const getHallwayWidth = (a, b, isMain) => {
+  const [narrow, wide] = [a, b]
+    .map(({ width, height }) => Math.max(width, height))
+    .sort((x, y) => x - y);
+  return wide === 2 && (narrow === 2 || !isMain) ? 2 : 3;
 };
 
 /**
@@ -44,134 +56,67 @@ export const getHallwayWidth = (a, b, isMain) => {
  * lie exactly in the middle of the entrance.
  * @param {Entrance} entrance
  * @param {number} width - Width of the hallway.
- * @returns {Point[]}
+ * @returns {Block[]}
  */
-export const getBlocks = ({ cells, dx, dy }, width) => {
-  const [{ x, y }] = cells;
-  const extra = (width - cells.length) / 2;
-  return [...new Set([Math.floor(extra), Math.ceil(extra)])].map((offset) => ({
-    x: dx === 0 ? x - offset : x + (dx > 0 ? 1 : -width),
-    y: dy === 0 ? y - offset : y + (dy > 0 ? 1 : -width),
-  }));
-};
-
-/**
- * Creates a route along some points.
- * @param {Point[]} points
- * @param {number} width - Width of the hallway.
- * @param {Entrance[]} entrances - The entrances at both ends.
- * @returns {Route}
- */
-const createRoute = (points, width, entrances) => {
-  const blocks = points.map(({ x, y }) => ({ x, y, width, height: width }));
-  const parts = blocks.slice(1).map((block, i) => getBounds([blocks[i], block]));
-  const tiles = parts.reduce((sum, part) => sum + part.width + part.height - 2 * width, width);
-  const offCenter = entrances.filter(({ cells }) => (width - cells.length) % 2 !== 0);
-  return {
-    parts,
-    cost: tiles + CORNER_COST * (points.length - 2) + OFF_CENTER_COST * offCenter.length,
-  };
+const getBlocks = (entrance, width) => {
+  const { dx, dy } = entrance;
+  const front = getFront(entrance, width);
+  const x = front.x + (front.width - width) / 2;
+  const y = front.y + (front.height - width) / 2;
+  const isCentered = Number.isInteger(x) && Number.isInteger(y);
+  const cost = isCentered ? 0 : OFF_CENTER_COST;
+  const roundings = isCentered ? [Math.round] : [Math.ceil, Math.floor];
+  return roundings.map((round) => ({ x: round(x), y: round(y), width, dx, dy, cost }));
 };
 
 /**
  * Lists the ways to get from one block to another one with up to two corners.
- * @param {Point} start
- * @param {Entrance} from - The entrance at the start.
- * @param {Point} end
- * @param {Entrance} to - The entrance at the end.
- * @param {number} width - Width of the hallway.
+ * @param {Block} start
+ * @param {Block} end
  * @returns {Point[][]} The corners of every way.
  */
-const getCorners = (start, from, end, to, width) => {
+const getCorners = (start, end) => {
   // How far the end is ahead of the start, and the start ahead of the end.
-  const ahead = (end.x - start.x) * from.dx + (end.y - start.y) * from.dy;
-  const aheadOfEnd = (start.x - end.x) * to.dx + (start.y - end.y) * to.dy;
-  if (from.dx * to.dx + from.dy * to.dy === 0) {
-    return ahead > 0 && aheadOfEnd > 0 ? [[move(start, from, ahead)]] : [];
+  const ahead = (end.x - start.x) * start.dx + (end.y - start.y) * start.dy;
+  const aheadOfEnd = (start.x - end.x) * end.dx + (start.y - end.y) * end.dy;
+  if (start.dx * end.dx + start.dy * end.dy === 0) {
+    return ahead > 0 && aheadOfEnd > 0 ? [[move(start, start, ahead)]] : [];
   }
 
-  const aside = move(end, from, -ahead);
+  const aside = move(end, start, -ahead);
   const distanceAside = Math.abs(aside.x - start.x) + Math.abs(aside.y - start.y);
-  const isFacing = from.dx === -to.dx && from.dy === -to.dy;
-  if (isFacing && distanceAside === 0) {
-    return ahead >= 0 ? [[]] : [];
+  if (isFacing(start, end) && distanceAside === 0 && ahead >= 0) {
+    return [[]];
   }
   // The two parts beside each other need a wall in between.
-  if (distanceAside <= width) {
+  if (distanceAside <= start.width) {
     return [];
   }
-  const first = isFacing ? 1 : Math.max(0, ahead) + 1;
-  const count = isFacing ? ahead - 1 : MAX_BEFORE_CORNER;
-  return Array.from({ length: Math.max(0, count) }, (_, i) => [
-    move(start, from, first + i),
-    move(aside, from, first + i),
-  ]);
+  // The hallway turns between two ends that face each other, or else in front of both.
+  const furthest = Math.max(0, ahead);
+  const turns = isFacing(start, end)
+    ? getNumbers(1, ahead - 1)
+    : getNumbers(furthest + 1, furthest + MAX_BEFORE_CORNER);
+  return turns.map((tiles) => [move(start, start, tiles), move(aside, start, tiles)]);
 };
 
-/** @type {WeakMap<Entrance, Map<string, {route: Route, end: Point}[]>>} */
-const shortRoutes = new WeakMap();
-
 /**
- * Lists the short routes from an entrance that end in front of an entrance of a new room.
- * They are straight or have one corner. They are remembered, because they are the same for
- * every room with such an entrance.
- * @param {Entrance} from - An entrance on the map.
- * @param {Entrance} to - An entrance of the new room.
- * @param {number} width - Width of the hallway.
- * @returns {{route: Route, end: Point}[]} Every route with its last block.
+ * Lists the routes from one block to another one.
+ * @param {Block} start
+ * @param {Block} end
+ * @returns {Route[]}
  */
-const getShortRoutes = (from, to, width) => {
-  const known = shortRoutes.get(from) ?? new Map();
-  shortRoutes.set(from, known);
-  const key = [to.dx, to.dy, to.cells.length, width].join();
-  if (known.has(key)) {
-    return known.get(key);
-  }
-  const back = { dx: -to.dx, dy: -to.dy };
-  const isStraight = from.dx === back.dx && from.dy === back.dy;
-  const isOpposite = from.dx === to.dx && from.dy === to.dy;
-  const routes = getBlocks(from, width).flatMap((start) => {
-    /** @type {Point[][]} */
-    const ways = [];
-    for (let tiles = 0; isStraight && tiles <= MAX_STRAIGHT; tiles += 1) {
-      ways.push([start, move(start, from, tiles)]);
-    }
-    for (let before = 1; !isStraight && !isOpposite && before <= MAX_BEFORE_CORNER; before += 1) {
-      const corner = move(start, from, before);
-      for (let after = width; after <= MAX_AFTER_CORNER; after += 1) {
-        ways.push([start, corner, move(corner, back, after)]);
-      }
-    }
-    return ways.map((points) => ({
-      route: createRoute(points, width, [from, to]),
-      end: points[points.length - 1],
-    }));
+const connect = (start, end) =>
+  getCorners(start, end).map((corners) => {
+    const { width } = start;
+    const squares = [start, ...corners, end].map(({ x, y }) => ({ x, y, width, height: width }));
+    const parts = squares.slice(1).map((square, i) => getBounds([squares[i], square]));
+    const tiles = parts.reduce((sum, part) => sum + part.width + part.height - 2 * width, width);
+    return { parts, cost: tiles + CORNER_COST * corners.length + start.cost + end.cost };
   });
-  known.set(key, routes);
-  return routes;
-};
 
 /**
- * Lists the short routes from an entrance to a room that has no place yet.
- * @param {Entrance} from - An entrance on the map.
- * @param {Entrance} to - An entrance of the new room, from its layout.
- * @param {boolean} isMain - True for the main path.
- * @returns {{route: Route, origin: Point}[]} Every route with the place where it puts
- *   tile 0,0 of the layout.
- */
-export const getRoutesToNewRoom = (from, to, isMain) => {
-  const width = getHallwayWidth(from, to, isMain);
-  const routes = getShortRoutes(from, to, width);
-  return getBlocks(to, width).flatMap((block) =>
-    routes.map(({ route, end }) => ({
-      route,
-      origin: { x: end.x - block.x, y: end.y - block.y },
-    })),
-  );
-};
-
-/**
- * Lists the routes between two entrances on the map. They have up to two corners.
+ * Lists the routes between two entrances on the map.
  * @param {Entrance} from
  * @param {Entrance} to
  * @param {boolean} isMain - True for the main path.
@@ -180,10 +125,68 @@ export const getRoutesToNewRoom = (from, to, isMain) => {
 export const getRoutes = (from, to, isMain) => {
   const width = getHallwayWidth(from, to, isMain);
   return getBlocks(from, width).flatMap((start) =>
-    getBlocks(to, width).flatMap((end) =>
-      getCorners(start, from, end, to, width).map((corners) =>
-        createRoute([start, ...corners, end], width, [from, to]),
-      ),
-    ),
+    getBlocks(to, width).flatMap((end) => connect(start, end)),
   );
 };
+
+/**
+ * Lists where a short hallway to a new room can end: straight ahead when its entrance
+ * faces the start, or else behind a corner. When both lead in the same direction, no
+ * route goes there, because it would need a second corner.
+ * @param {Block} start
+ * @param {Direction} to - Direction out of the new room.
+ * @returns {Point[]}
+ */
+const getEnds = (start, to) =>
+  isFacing(start, to)
+    ? getNumbers(0, MAX_STRAIGHT).map((tiles) => move(start, start, tiles))
+    : getNumbers(1, MAX_BEFORE_CORNER).flatMap((before) =>
+        getNumbers(start.width, MAX_AFTER_CORNER).map((after) =>
+          move(move(start, start, before), to, -after),
+        ),
+      );
+
+/** @type {WeakMap<Entrance, Map<string, (Route & {end: Point})[]>>} */
+const shortRoutes = new WeakMap();
+
+/**
+ * Lists the short routes from an entrance on the map to a new room. They are remembered,
+ * because they are the same for every room with such an entrance.
+ * @param {Entrance} from
+ * @param {Block} block - The block in front of the entrance of the new room. Its place on
+ *   the map is not known yet.
+ * @returns {(Route & {end: Point})[]} Every route with the place of the block.
+ */
+const getShortRoutes = (from, block) => {
+  const known = shortRoutes.get(from) ?? new Map();
+  shortRoutes.set(from, known);
+  const { width, dx, dy, cost } = block;
+  const key = `${width},${dx},${dy},${cost}`;
+  if (!known.has(key)) {
+    const routes = getBlocks(from, width).flatMap((start) =>
+      getEnds(start, block).flatMap((end) =>
+        connect(start, { ...block, ...end }).map((route) => ({ ...route, end })),
+      ),
+    );
+    known.set(key, routes);
+  }
+  return known.get(key);
+};
+
+/**
+ * Lists the short routes from an entrance to a room that has no place yet.
+ * @param {Entrance} from - An entrance on the map.
+ * @param {Entrance} to - An entrance of the drawing of the new room.
+ * @param {boolean} isMain - True for the main path.
+ * @returns {(Point & Route)[]} Every route with the place where it puts the first tile of
+ *   the floor.
+ */
+export const getRoutesToNewRoom = (from, to, isMain) =>
+  getBlocks(to, getHallwayWidth(from, to, isMain)).flatMap((block) =>
+    getShortRoutes(from, block).map(({ parts, cost, end }) => ({
+      x: end.x - block.x,
+      y: end.y - block.y,
+      parts,
+      cost,
+    })),
+  );
