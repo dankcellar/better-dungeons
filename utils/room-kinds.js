@@ -55,6 +55,7 @@ export default {
     "Lychgate",
     "Last Daylight",
     "Hearse Porch",
+    "Grave Shaft Landing",
     // temple
     "Pylon of the Sun",
     "Temple Forecourt",
@@ -401,7 +402,6 @@ export default {
     "Pallbearers' Way",
     "Six Abbots' Passage",
     "Passage of Broken Seals",
-    "Grave Shaft Landing",
     // temple
     "Penitents' Way",
     "Row of Shrines",
