@@ -1,5 +1,8 @@
+/** @import { Theme } from "../index.js" */
+
 // Themes that go well next to each other, so a map changes step by step, for example
 // from a cave to a crypt to a temple.
+/** @type {[Theme, Theme][]} */
 const THEME_PAIRS = [
   ["castle", "garrison"],
   ["castle", "temple"],
@@ -16,16 +19,16 @@ const THEME_PAIRS = [
   ["wilds", "rogues"],
 ];
 
-export const THEMES = [...new Set(THEME_PAIRS.flat())];
+/** All themes. */
+export const THEMES = Object.freeze([...new Set(THEME_PAIRS.flat())]);
 
 /**
- * Lists the themes that go well next to another one.
- * @param {string} theme - A theme.
- * @returns {string[]} The other themes.
+ * Tells if two themes go well next to each other.
+ * @param {string} a
+ * @param {string} b
+ * @returns {boolean}
  */
-export const getMatchingThemes = (theme) =>
-  THEMES.filter((other) =>
-    THEME_PAIRS.some(
-      (pair) => other !== theme && pair.includes(theme) && pair.includes(other),
-    ),
+export const isMatchingTheme = (a, b) =>
+  THEME_PAIRS.some(
+    ([first, second]) => (first === a && second === b) || (first === b && second === a),
   );

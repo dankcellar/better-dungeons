@@ -2,31 +2,26 @@
 
 ## Use This Skill When
 
-- Public behavior changes in better-dungeons.js.
-- Tile values, generation stages, or usage examples change.
-- Demo controls or rendering logic in docs/ are updated.
+- Options, output or rules of the generator change.
+- The demo in docs/ is updated.
 
 ## Sync Targets
 
-- README.md: feature description, tile semantics, and usage snippets.
-- docs/demo-entry.js: interactive behavior and state presentation.
-- docs/index.html: explanatory copy when UI behavior changes.
-- docs/bundle.js: rebundled output when demo-entry changes.
+- index.d.ts and README.md: options, properties of a dungeon and rules.
+- CHANGELOG.md: every change that a user of the package can notice.
+- docs/index.html: the demo page with its controls and its script.
+- docs/demo-entry.js: gives the page the whole package as window.betterDungeons.
+
+docs/bundle.js is built from docs/demo-entry.js with `npm run build:docs` and is not committed. GitHub Pages builds it on every push to master.
 
 ## Documentation Rules
 
-- Keep terminology consistent: room, hallway, walkable, wall.
-- Keep tile values explicit and aligned with source constants.
+- Keep terminology consistent: room, hallway, entrance, wall, main path, start, end.
+- Keep tile values aligned with src/tiles.js.
 - Prefer short practical examples over long conceptual text.
 
 ## Demo Change Protocol
 
-1. Update docs/demo-entry.js first.
-2. Rebundle docs/bundle.js from demo-entry.js.
-3. Confirm README text matches actual runtime behavior.
-
-## Pitfalls
-
-- Updating README without reflecting actual tile behavior.
-- Updating docs source without rebundling docs/bundle.js.
-- Demo showing stale assumptions about room connectivity or hallway width.
+1. Run `npm run build:docs`.
+2. Open docs/index.html in a browser, also at the width of a phone.
+3. Try every layout, the theme plain, one room, and an option with a wrong value.
