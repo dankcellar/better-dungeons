@@ -8,11 +8,11 @@ import arcane from "./rooms/arcane.js";
 import depths from "./rooms/depths.js";
 import wilds from "./rooms/wilds.js";
 import rogues from "./rooms/rogues.js";
-import ROOM_KINDS from "./room-kinds.js";
 import { THEMES } from "./themes.js";
 
-/** @type {Record<Theme, Record<string, string>>} */
-const DRAWINGS = { castle, garrison, crypt, temple, arcane, depths, wilds, rogues };
+// The rooms of every theme: kind, name and drawing.
+/** @type {Record<Theme, Record<string, Record<string, string>>>} */
+const ROOMS = { castle, garrison, crypt, temple, arcane, depths, wilds, rogues };
 
 /**
  * Turns rows into columns, or columns into rows.
@@ -84,20 +84,16 @@ const getKey = ({ short, long }) => `${short}x${long}`;
 /** @type {Map<string, Drawing[]>} */
 const drawingsBySize = new Map();
 
-const kindsByName = new Map(
-  Object.entries(ROOM_KINDS).flatMap(([kind, names]) =>
-    names.map((name) => /** @type {const} */ ([name, kind])),
-  ),
-);
-
 THEMES.forEach((theme) => {
-  Object.entries(DRAWINGS[theme]).forEach(([name, text]) => {
-    const rows = text.trim().split(/\s+/);
-    // The floor is what lies inside the outer wall.
-    const [short, long] = [rows.length - 2, rows[0].length - 2].sort((a, b) => a - b);
-    const key = getKey({ short, long });
-    const drawing = createDrawing(name, theme, kindsByName.get(name) ?? null, rows);
-    drawingsBySize.set(key, [...(drawingsBySize.get(key) ?? []), drawing]);
+  Object.entries(ROOMS[theme]).forEach(([kind, rooms]) => {
+    Object.entries(rooms).forEach(([name, text]) => {
+      const rows = text.trim().split(/\s+/);
+      // The floor is what lies inside the outer wall.
+      const [short, long] = [rows.length - 2, rows[0].length - 2].sort((a, b) => a - b);
+      const key = getKey({ short, long });
+      const drawing = createDrawing(name, theme, kind, rows);
+      drawingsBySize.set(key, [...(drawingsBySize.get(key) ?? []), drawing]);
+    });
   });
 });
 
