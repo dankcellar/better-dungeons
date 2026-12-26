@@ -97,7 +97,6 @@ The rooms are chosen to form one place that you can walk through:
 More about the rooms:
 
 - `dungeon.roomNames` has the name of every room, in the same order as `dungeon.rooms`. A name only repeats when all other rooms of its size that suit the place are already on the map. Rooms that are not pre-made have the name and theme `null`.
-- Three quarters of the rooms are exact mirror images of themselves, such as throne rooms, chapels and tombs. The others are irregular on purpose, such as caves, back alleys and quarters that grew over time.
 - Rooms are turned in steps of 90 degrees and mirrored, so that their entrances face the next room. A room is a single entry in `dungeon.rooms`, even if it has walls and doors inside.
 - Doors are tiles with the value `4`. They belong to their room in `dungeon.rooms` and `dungeon.roomIndexes`. An entrance without a door is a hallway tile. A door between two rooms belongs to only one of them, see `dungeon.roomIndexes`.
 - Columns are tiles with the value `5`. You cannot walk on them, so they are not in `dungeon.rooms`, and `dungeon.roomIndexes` is `-1` there.
