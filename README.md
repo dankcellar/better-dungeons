@@ -56,7 +56,7 @@ A dungeon with 20 rooms takes a few hundredths of a second, and one with 1,000 r
 
 ### Themes
 
-There are 1,228 pre-made rooms in 8 themes: `castle`, `garrison`, `crypt`, `temple`, `arcane`, `depths`, `wilds` and `rogues`. Each room is the floor plan of a real place, such as a throne room, a cell block, a cloister or a mine.
+There are 1,228 pre-made rooms in 8 themes: `castle`, `garrison`, `crypt`, `temple`, `arcane`, `depths`, `wilds` and `rogues`. Each room is the floor plan of a real place, such as a throne room, a cell block, a cloister or a mine. Three quarters of the rooms are exact mirror images of themselves, such as throne rooms, chapels and tombs. The others are irregular on purpose, such as caves, back alleys and quarters that grew over time.
 
 - `mixed` divides the map into areas, and each one has its own theme. The themes change in steps that make sense, for example from the wilds to a crypt to a temple.
 - The name of a theme gives every room that theme.
@@ -123,7 +123,7 @@ for (const dungeon of createDungeonSteps({ rooms: 12, seed: "my seed" })) {
 - You can walk from every room to every other room, and nothing is only connected at a corner.
 - A hallway leads from entrance to entrance. It is 2 or 3 tiles wide, lies in the middle of an entrance where possible, and has at most two corners. Only the opening in the wall of a room can be a single tile wide.
 - Hallways never cross each other or a room. A small room can open to the side of a hallway, or share a wall and a doorway with a room that it belongs to, such as a treasure vault behind a throne room.
-- The first room is at the edge of the map. It is a gate, a pier or the mouth of a cave, and the final room is a place such as a throne room or a dragon's lair. If the theme has none that fits in the sizes that you chose, another room takes its place. In a ring, the final room needs entrances on two sides, which some small ones do not have.
+- The first room is at the edge of the map. It is a gate, a pier or the mouth of a cave, and the final room is a place such as a throne room or a dragon's lair. If the theme has none that fits in the sizes that you chose, another room takes its place.
 - Apart from a ring, there is only one way into the final room, and no hallway leads on from it.
 - A name only repeats when no unused room of the same size suits the place.
 - A door is left out when another door is close by at the same hallway, because that looks like an airlock.
@@ -159,8 +159,9 @@ The rooms are drawn as text in the [src/rooms](src/rooms) folder, one file per t
 - The floor inside the outer wall has to be 5x5, 5x8, 8x8, 5x13, 8x13, 5x21, 13x13, 8x21 or 13x21 tiles. One direction is enough.
 - All floor has to be connected, and two open tiles must not touch only at a corner.
 - A column needs floor on all four sides. A wall has to be attached to the outer wall or enclose a room of its own. Use columns or piers of at least 2x2 tiles for everything that stands free.
+- Make a room either an exact mirror image of itself, with its entrances, doors and columns, or clearly irregular. A room that is only almost symmetrical looks like a mistake.
 - Leave out furniture and other objects, and check that the plan still makes sense when it is turned and mirrored.
-- Add the name to a kind in [src/room-kinds.js](src/room-kinds.js), such as `guard` or `kitchen`. The kind tells the generator where the room makes sense. A room for the start of a map is a `gate`, and one for its end is `final`.
+- Add the name to a kind in [src/room-kinds.js](src/room-kinds.js), such as `guard` or `kitchen`. The kind tells the generator where the room makes sense. A room for the start of a map is a `gate`, and one for its end is `final`. A ring leads through its final room, so every theme needs some with entrances on two sides, best in each size that has final rooms.
 - Any new drawing changes the maps of existing seeds.
 
 ## Development
