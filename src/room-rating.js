@@ -96,12 +96,13 @@ export const rateRoom = ({ theme, kind, sideCount }, wish, copies, kindCount, ra
     // A room of another theme is only used when the right theme has no suitable room left.
     [300, theme === wish.theme],
     [50, isPair(theme, wish.theme)],
-    [40, theme === neighbor?.drawing.theme],
     [-40, Math.max(0, -unusedSides)],
     [-5, Math.max(0, unusedSides)],
     [9, isPair(kind, neighbor?.drawing.kind ?? null)],
     [8, isOnWay && WAY_KINDS.includes(kind ?? "")],
     [-8, isOnWay && END_KINDS.includes(kind ?? "")],
+    // A link beside the main path often leads nowhere.
+    [-50, role === "side" && kind === "link"],
     [-4, kindCount],
     [20, random.next()],
   ];

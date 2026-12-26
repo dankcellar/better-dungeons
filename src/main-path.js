@@ -12,10 +12,17 @@ const HALLWAY_TILES = 5;
 // About how many rooms of the main path share a theme.
 const ROOMS_PER_THEME = 4;
 
-// The main path has at least this many rooms times the square root of all rooms, but at
-// most this share of them.
-const MIN_PATH_LENGTH = 1.5;
+// The main path has a wave for this many rooms side by side on the map.
+const ROOMS_PER_WAVE = 1.8;
+
+// How many rooms the main path has for every room that would lie side by side along its
+// curve.
+const PATH_DENSITY = 0.85;
+
+// The main path has at most this share of all rooms, but always at least the second number
+// times the rooms side by side on the map. So nearly all rooms of a tiny map lie on it.
 const MAX_PATH_SHARE = 0.6;
+const MIN_PATH_LENGTH = 1.5;
 
 // The final room has one of this many sizes, the largest that suit it.
 const FINAL_SIZES = 3;
@@ -31,21 +38,6 @@ const ROUNDING = 1e-6;
  * @returns {number} The value without its last digits.
  */
 const round = (value) => Math.round(value / ROUNDING) * ROUNDING;
-
-/**
- * Computes the average of a value over all sizes.
- * @param {SizeRange[]} sizes
- * @param {"pathWeight" | "sideWeight"} weight
- * @param {(short: number, long: number) => number} getValue
- * @returns {number}
- */
-const getAverage = (sizes, weight, getValue) => {
-  const total = sizes.reduce((sum, size) => sum + size[weight], 0);
-  return sizes.reduce((sum, { min, max, [weight]: count }) => {
-    const value = getValue((min.short + max.short) / 2, (min.long + max.long) / 2);
-    return sum + (value * count) / total;
-  }, 0);
-};
 
 /**
  * Picks the shape of the main path: waves from one side of the map to the other, or a
@@ -112,23 +104,20 @@ const chooseThemes = (theme, count, random) => {
  */
 const planMainPath = ({ rooms, theme, layout }, sizes, random) => {
   const isRing = layout === "ring";
-  const roomTiles = getAverage(sizes, "pathWeight", (a, b) => (a + b) / 2 + HALLWAY_TILES);
-  const getArea = (/** @type {number} */ a, /** @type {number} */ b) => (a + 3) * (b + 3);
-  const mapSide = Math.sqrt(
-    rooms *
-      (0.45 * getAverage(sizes, "pathWeight", getArea) +
-        0.8 * getAverage(sizes, "sideWeight", getArea)),
-  );
-
-  const maxWaves = Math.max(1, Math.floor(mapSide / (1.6 * roomTiles)));
+  // About how many rooms lie side by side on the map.
+  const roomsAcross = Math.sqrt(rooms);
+  const maxWaves = Math.max(1, Math.floor(roomsAcross / ROOMS_PER_WAVE));
   const curve = createCurve(isRing, maxWaves, random);
   const distances = getDistances(curve);
   const curveLength = distances[CURVE_POINTS];
   const count = Math.min(
     rooms,
     Math.max(
-      Math.round(MIN_PATH_LENGTH * Math.sqrt(rooms)),
-      Math.min(Math.round(MAX_PATH_SHARE * rooms), Math.round((curveLength * mapSide) / roomTiles)),
+      Math.round(MIN_PATH_LENGTH * roomsAcross),
+      Math.min(
+        Math.round(MAX_PATH_SHARE * rooms),
+        Math.round(PATH_DENSITY * curveLength * roomsAcross),
+      ),
     ),
   );
   const end = isRing ? Math.floor(count / 2) : count - 1;

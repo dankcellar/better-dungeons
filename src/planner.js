@@ -26,12 +26,10 @@ const MAX_DRAWINGS = 8;
 // distance from where the room should be, and the hallway. See rateRoom() for the drawing.
 const TARGET_POINTS = -5;
 const HALLWAY_POINTS = -2;
-const RANDOM_POINTS = 24;
 
-// The highest cost of a hallway that closes a ring or a loop. It can lead around the
-// room, so the longest side of the room comes on top. It also gets a tenth higher with
-// every plan that did not work.
-const MAX_SECOND_COST = 30;
+// The highest cost of a hallway that closes a loop. It can lead around the room, so the
+// longest side of the room comes on top. A ring is closed at any cost.
+const MAX_LOOP_COST = 30;
 
 // There is about one loop for this many rooms, and it leaves out at most this many
 // steps of the main path.
@@ -50,7 +48,7 @@ const MIN_WAYS_OUT = 8;
 const GROWTH = 0.25;
 const MAX_GROWTHS = 30;
 
-// Most plans work the first time. The hardest settings need up to about 40.
+// Most plans work the first time. The hardest settings need up to about 30.
 const MAX_FAILURES = 1000;
 
 // Larger than any map.
@@ -65,12 +63,10 @@ class Planner {
   /**
    * @param {Settings} settings
    * @param {Random} random
-   * @param {number} failures - Number of plans that did not work before this one.
    */
-  constructor(settings, random, failures) {
+  constructor(settings, random) {
     this.settings = settings;
     this.random = random;
-    this.failures = failures;
     this.sizes = getSizes(settings);
     const { steps, direction } = planMainPath(settings, this.sizes, random);
     this.steps = steps;
@@ -89,6 +85,10 @@ class Planner {
     // How many rooms of every kind each theme has.
     /** @type {Map<string, number>} */
     this.kindCounts = new Map();
+    // The entrances and parts of hallways without a place for a room, by its size and the
+    // bounds.
+    /** @type {Map<string, Set<Rectangle>>} */
+    this.tried = new Map();
     this.space = new Space();
     // Everything has to lie within these two. The first one keeps every room from
     // being further out than the start, and the second one keeps the map small.
@@ -124,7 +124,7 @@ class Planner {
     const step = this.steps[index];
     const { target } = step;
     const isLast = index === this.steps.length - 1;
-    const next = this.steps[(index + 1) % this.steps.length].target;
+    const { target: next } = this.steps[index + 1] ?? step;
     const neighbor = this.rooms[index - 1];
     const drawings = this.rateDrawings(this.listDrawings(size), { ...step, neighbor });
     if (index === 0) {
@@ -141,8 +141,7 @@ class Planner {
           points:
             points +
             TARGET_POINTS * getDistance(getMiddle(place.floor), target) +
-            HALLWAY_POINTS * place.cost +
-            RANDOM_POINTS * this.random.next(),
+            HALLWAY_POINTS * place.cost,
         })),
       ),
     );
@@ -152,7 +151,7 @@ class Planner {
       const isTowardsNext = (/** @type {Direction} */ { dx, dy }) =>
         dx * (next.x - x) + dy * (next.y - y) > 0;
       return this.tryPlace(place, { from }, index, {
-        isWayOut: isLast ? undefined : isTowardsNext,
+        testWayOut: isLast ? undefined : isTowardsNext,
         isClosing: isLast && this.settings.layout === "ring",
       });
     });
@@ -236,21 +235,14 @@ class Planner {
    */
   addSideRooms() {
     this.bounds = this.getUsedBounds();
-    /** @type {Set<Rectangle>} */
-    const tried = new Set();
     return this.pickSizes(this.settings.rooms - this.rooms.length, "sideWeight")
       .sort((a, b) => b.short * b.long - a.short * a.long)
-      .every((size, i, sizes) => {
-        const previous = sizes[i - 1];
-        if (previous?.short !== size.short || previous.long !== size.long) {
-          tried.clear();
-        }
+      .every((size) => {
         for (let growths = 0; growths < MAX_GROWTHS; growths += 1) {
-          if (this.addSideRoom(size, false, tried)) {
+          if (this.addSideRoom(size, false)) {
             return true;
           }
           this.bounds = expand(this.bounds, Math.ceil(GROWTH * size.short));
-          tried.clear();
         }
         return false;
       });
@@ -260,11 +252,12 @@ class Planner {
    * Adds a room beside the main path, at the first random spot where one fits.
    * @param {Size} size
    * @param {boolean} isLoop - True when a second hallway has to lead to another room.
-   * @param {Set<Rectangle>} [tried] - The entrances and parts of hallways without a place
-   *   for this size.
    * @returns {boolean} False when there is no place for it.
    */
-  addSideRoom(size, isLoop, tried = new Set()) {
+  addSideRoom(size, isLoop) {
+    const key = JSON.stringify([isLoop, size, this.bounds]);
+    const tried = this.tried.get(key) ?? new Set();
+    this.tried.set(key, tried);
     const waysOut = this.getWaysOut(this.freeEntrances.filter(({ room }) => room !== this.end));
     const left = this.settings.rooms - this.rooms.length;
     const isWayOutNeeded = waysOut.length < Math.min(MIN_WAYS_OUT, left - 1);
@@ -291,7 +284,7 @@ class Planner {
           .sort((a, b) => a.cost - b.cost)
           .some((place) =>
             this.tryPlace(place, spot, neighbor.pathIndex, {
-              isWayOut: isWayOutNeeded ? () => true : undefined,
+              testWayOut: isWayOutNeeded ? () => true : undefined,
               isClosing: isLoop,
             }),
           ),
@@ -337,13 +330,13 @@ class Planner {
    * @param {Spot} spot - What it is attached to.
    * @param {number} pathIndex - The room of the main path where the way to it starts.
    * @param {object} needs
-   * @param {(entrance: Direction) => boolean} [needs.isWayOut] - Tells if the way can go on
-   *   from an entrance with space in front. Without it, the way can end here.
+   * @param {(entrance: Direction) => boolean} [needs.testWayOut] - Tells if the way can go
+   *   on from an entrance with space in front. Without this test, the way can end here.
    * @param {boolean} needs.isClosing - True when a second hallway has to close a ring or a
    *   loop.
    * @returns {boolean} False when there is not enough space.
    */
-  tryPlace(place, spot, pathIndex, { isWayOut, isClosing }) {
+  tryPlace(place, spot, pathIndex, { testWayOut, isClosing }) {
     const { drawing, floor, parts } = place;
     const hasSpace =
       this.isFree(floor) &&
@@ -352,7 +345,7 @@ class Planner {
       return false;
     }
     const room = this.createRoom(drawing, floor, pathIndex);
-    if (isWayOut !== undefined && !this.getWaysOut(room.entrances, parts).some(isWayOut)) {
+    if (testWayOut !== undefined && !this.getWaysOut(room.entrances, parts).some(testWayOut)) {
       return false;
     }
     const second = isClosing ? this.findSecondHallway(room, place, spot) : undefined;
@@ -389,8 +382,7 @@ class Planner {
    */
   findSecondHallway({ floor, entrances, pathIndex }, place, { from, hallway }) {
     const isRing = this.settings.layout === "ring";
-    const maxCost =
-      (MAX_SECOND_COST + Math.max(floor.width, floor.height)) * (1 + this.failures / 10);
+    const maxCost = isRing ? Infinity : MAX_LOOP_COST + Math.max(floor.width, floor.height);
     const targets = this.freeEntrances.filter(({ room }) =>
       isRing
         ? room === 0
@@ -535,7 +527,7 @@ const createPlan = (settings) => {
   const random = new Random(String(settings.seed));
   // The main path can run into a dead end, and then another one is planned.
   for (let failures = 0; failures < MAX_FAILURES; failures += 1) {
-    const plan = new Planner(settings, random, failures).create();
+    const plan = new Planner(settings, random).create();
     if (plan !== null) {
       return plan;
     }

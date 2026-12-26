@@ -32,18 +32,18 @@ const getDrawnTile = ({ drawing, floor }, { x, y }) =>
  * @returns {{room: number, cells: Point[], hasDoor: boolean}[]}
  */
 const getOpenings = ({ parts, openings }, rooms) => {
-  if (parts.length === 0) {
-    // The entrances have the same middle, so the doorway is as wide as the narrower one.
-    const [cells] = openings.map(getTiles).sort((a, b) => a.length - b.length);
-    return [{ room: openings[1].room, cells, hasDoor: openings.some(({ isDoor }) => isDoor) }];
-  }
-
   // Doors that are drawn right behind an entrance look like a part of it.
   const doors = openings.flatMap(({ room, dx, dy, ...entrance }) =>
     getTiles(getFront({ ...entrance, dx: -dx, dy: -dy }, 2))
       .filter((point) => getDrawnTile(rooms[room], point) === TILES.DOOR)
       .map((point) => ({ ...point, room })),
   );
+  if (parts.length === 0) {
+    // The entrances have the same middle, so the doorway is as wide as the narrower one.
+    const [cells] = openings.map(getTiles).sort((a, b) => a.length - b.length);
+    const hasDoor = doors.length === 0 && openings.some(({ isDoor }) => isDoor);
+    return [{ room: openings[1].room, cells, hasDoor }];
+  }
   return openings.map((entrance) => {
     const { room, isDoor } = entrance;
     const cells = getTiles(entrance);

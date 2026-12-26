@@ -28,7 +28,7 @@ src/index.js leads through all steps: getSettings() checks the options, createPl
 - The same options and seed always give the same dungeon. All random numbers come from src/random.js, and only a missing seed uses Math.random(). Nothing is kept between dungeons but caches.
 - Math.sin(), Math.hypot() and similar functions differ in the last digits between browsers. A result must not depend on them, which is why src/main-path.js rounds.
 - Every theme needs rooms of every size, some of them with entrances on two sides. Otherwise the main path cannot lead on.
-- Speed matters. 60 rooms take about 0.05 seconds, and 1,000 rooms of mixed themes 2 to 7 seconds. Only large rooms are the hardest: 1,000 of them take up to 20 seconds, and in a ring up to a minute.
+- Speed matters. 60 rooms take about 0.05 seconds, and 1,000 rooms of mixed themes 2 to 7 seconds. Only large rooms are the hardest, and 1,000 of them take up to 30 seconds.
 - When options, output or rules change, update index.d.ts, README.md, CHANGELOG.md and the demo.
 - Try a change of the demo in a browser, also at the width of a phone: every layout, the theme plain, one room, and an option with a wrong value.
 
@@ -36,4 +36,5 @@ src/index.js leads through all steps: getSettings() checks the options, createPl
 
 - A patch keeps the dungeon of every seed. New options or properties, or other dungeons for the same seeds, are a minor version. Anything that breaks code is a major one, and CHANGELOG.md says what to change.
 - Set the version in package.json and package-lock.json, and look at what `npm pack --dry-run` lists.
+- Publish by hand with `npm publish`, which runs `npm test` first. A push to master only updates the demo.
 - Do not raise the Node.js version under engines without need. npm silently installs the broken 3.1.1 on versions that a newer release excludes.

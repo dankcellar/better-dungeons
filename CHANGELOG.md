@@ -6,7 +6,7 @@ The generator and the way to call it are new.
 
 - You choose the number of rooms and how large they can be. The map gets the size that they need, so there is no grid size to set.
 - One options object replaces the six arguments, and every option has a default.
-- There are 1,228 pre-made rooms in 8 themes, with doors, columns and inner walls. The `theme` option mixes them, uses a single theme or draws plain rooms.
+- There are over 1,200 pre-made rooms in 8 themes, with doors, columns and inner walls. The `theme` option mixes them, uses a single theme or draws plain rooms.
 - The `layout` option chooses how the dungeon leads: from a start to an end, the same with loops, or all the way round in a ring.
 - Every hallway leads from entrance to entrance with at most two corners, and never crosses a room or another hallway.
 - `createDungeonSteps` shows how a dungeon grows room by room.
@@ -14,6 +14,7 @@ The generator and the way to call it are new.
 - TypeScript types are included.
 - The package is an ES module for Node.js 18 or newer and for browsers, and has no dependencies.
 - The cave that was grown before the rooms is gone.
+- The license is MIT instead of Apache-2.0.
 
 ### Upgrading from version 5
 
@@ -35,9 +36,9 @@ const dungeon = createDungeon({ rooms: 60, theme: "plain", seed: "my seed" });
 | A promise of a dungeon | The dungeon itself, without `await` |
 | `gridWidth`, `gridLength` | `rooms`. The dungeon has its size in `width` and `height` |
 | `percentWalls` | Gone |
-| `minRoomWidth`, `minRoomLength` | `minRoomSize` for both, and `maxRoomSize` |
+| `minRoomWidth`, `minRoomLength` | `minRoomSize` for both, 5 or more, and `maxRoomSize` |
 | `seed` | `seed`. It is also in `dungeon.options` |
-| Tile `0` for open and `1` for wall | `1` for wall, `2` for room, `3` for hallway, `4` for door and `5` for column |
+| Tile `0` for open and `1` for wall | `1` for wall, `2` for room, `3` for hallway, `4` for door and `5` for column, which is solid like a wall |
 | `dungeon.rooms[i]` as a list of tiles | `dungeon.rooms[i].tiles` |
-| `dungeon.paths` | `dungeon.hallways` |
+| `dungeon.paths` as lists of tiles, from every room to the middle | `dungeon.hallways[i].tiles`, from room to room. `dungeon.hallways[i].rooms` says which |
 | `dungeon.walkableCells` | Gone. All rooms are always connected |
