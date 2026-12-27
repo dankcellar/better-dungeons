@@ -31,7 +31,7 @@ const PAIRS = {
 };
 
 // Kinds of rooms that people walk through, and kinds that belong at the end of a
-// way instead.
+// way instead. All other kinds suit both.
 const WAY_KINDS = ["dining", "guard", "hall", "link"];
 const END_KINDS = ["cells", "living", "store", "vault"];
 
@@ -79,6 +79,7 @@ export const getSuitableRooms = (drawings, role, wayCount) => {
 export const rateRoom = ({ theme, kind, sideCount }, wish, copies, kindCount, random) => {
   const { role, wayCount, target, neighbor } = wish;
   const isOnWay = role === "way";
+  const isDeadEnd = role === "side" && wayCount === 1;
   const isNearCopy = copies.some(
     ({ floor }) => getDistance(getMiddle(floor), target) < MIN_COPY_DISTANCE,
   );
@@ -101,6 +102,10 @@ export const rateRoom = ({ theme, kind, sideCount }, wish, copies, kindCount, ra
     [9, isPair(kind, neighbor?.drawing.kind ?? null)],
     [8, isOnWay && WAY_KINDS.includes(kind ?? "")],
     [-8, isOnWay && END_KINDS.includes(kind ?? "")],
+    // A dead end is worth the way there: a chest, a bed or an altar right across from the
+    // only entrance. A hall or a guard post makes no sense there.
+    [-100, isDeadEnd && WAY_KINDS.includes(kind ?? "")],
+    [-30, isDeadEnd && unusedSides > 0],
     // A link beside the main path often leads nowhere.
     [-50, role === "side" && kind === "link"],
     [-4, kindCount],
