@@ -125,6 +125,7 @@ for (const dungeon of createDungeonSteps({ rooms: 12, seed: "my seed" })) {
 - Hallways never cross each other or a room. A room beside the main path can open to the side of a hallway, or share a wall and a doorway with a room that it belongs to, such as a treasure vault behind a throne room.
 - The first room is at the edge of the map. It is a gate, a pier or the mouth of a cave, and the final room is a place such as a throne room or a dragon's lair. If the theme has none that fits in the sizes that you chose, another room takes its place. A single room is a final room.
 - Apart from a ring, there is only one way into the final room, and no hallway leads on from it.
+- A hallway beside the main path ends at a room worth the way, such as a bedroom, a shrine or a treasure vault. Halls, dining rooms, guard posts and corridors are only at such a dead end when no other room of the size fits.
 - A name only repeats when no unused room of the same size suits the place.
 - A door is left out when another door is close by at the same hallway, because that looks like an airlock.
 
@@ -133,7 +134,8 @@ for (const dungeon of createDungeonSteps({ rooms: 12, seed: "my seed" })) {
 1. A curve is planned for the main path: waves from one side of the map to the other, or a ring. Its length depends on the number of rooms and their sizes.
 2. The rooms of the main path are placed along the curve. Each one is chosen, turned and mirrored so that a short hallway leads to it.
 3. The other rooms are placed beside them, from the largest to the smallest. The space that they can use only grows when no place is left, which keeps the map compact.
-4. Rooms and hallways are drawn into a grid that fits exactly around them.
+4. Side rooms that nothing leads on from are looked at once more. If another drawing makes a better end, with a single entrance and a purpose, it takes the place.
+5. Rooms and hallways are drawn into a grid that fits exactly around them.
 
 ## Adding a room
 
@@ -159,6 +161,9 @@ The rooms are drawn as text in the [src/rooms](src/rooms) folder, one file per t
 - The floor inside the outer wall has to be 5x5, 5x8, 8x8, 5x13, 8x13, 5x21, 13x13, 8x21 or 13x21 tiles. One direction is enough.
 - All floor has to be connected, and two open tiles must not touch only at a corner.
 - A column needs floor on all four sides. A wall has to be attached to the outer wall or enclose a room of its own. Use columns or piers of at least 2x2 tiles for everything that stands free.
+- Decide what the room is for and where its main object would stand, such as a bed, an altar or a chest, and draw the walls around that. The object should be in sight from the entrance.
+- Every inner wall needs a reason, such as a niche for a coffin, a pier between two beds or a cell with a door. No part of the floor should be a slit 1 tile wide, and a space behind a door needs at least 2x2 tiles.
+- A room with one entrance is for the end of a hallway. Every theme needs some in all sizes up to 5x21, with the entrance on a short side and on a long side, and of a kind other than `gate`, `guard`, `link`, `hall` and `dining`.
 - Make a room either an exact mirror image of itself, with its entrances, doors and columns, or clearly irregular. A room that is only almost symmetrical looks like a mistake.
 - Leave out furniture and other objects, and check that the plan still makes sense when it is turned and mirrored. An entrance that nothing leads to stays a wall, so the plan has to make sense without it.
 - A ring leads through its final room, so every theme needs some rooms of the kind `final` with entrances on two sides, best in each size that has final rooms.
