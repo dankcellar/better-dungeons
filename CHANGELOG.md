@@ -7,7 +7,9 @@ The generator and the way to call it are new.
 - You choose the number of rooms and how large they can be. The map gets the size that they need, so there is no grid size to set.
 - One options object replaces the six arguments, and every option has a default.
 - There are over 1,200 pre-made rooms in 8 themes, with doors, columns and inner walls. The `theme` option mixes them, uses a single theme or draws plain rooms.
-- Every room is drawn for a purpose, with space for its main object. Hallways beside the main path end at a room worth the way, such as a bedroom, a shrine or a treasure vault.
+- Every pre-made room is furnished for its purpose, with 74 types of furniture from stools and barrels to thrones, organs and dragon nests. One tile is a square of 5 by 5 feet.
+- The grid says everything that is on a tile with values of the enum `TILES`. A tile with a treasure chest is `[TILES.ROOM, TILES.CHEST]`, so it is both floor and chest. `room.furniture` lists whole pieces with their size and the way they face.
+- Hallways beside the main path end at a room worth the way, such as a bedroom, a shrine or a treasure vault.
 - The `layout` option chooses how the dungeon leads: from a start to an end, the same with loops, or all the way round in a ring.
 - Every hallway leads from entrance to entrance with at most two corners, and never crosses a room or another hallway.
 - `createDungeonSteps` shows how a dungeon grows room by room.
@@ -39,7 +41,7 @@ const dungeon = createDungeon({ rooms: 60, theme: "plain", seed: "my seed" });
 | `percentWalls` | Gone |
 | `minRoomWidth`, `minRoomLength` | `minRoomSize` for both, 5 or more, and `maxRoomSize` |
 | `seed` | `seed`. It is also in `dungeon.options` |
-| Tile `0` for open and `1` for wall | `1` for wall, `2` for room, `3` for hallway, `4` for door and `5` for column, which is solid like a wall |
+| Tile `0` for open and `1` for wall | A list of everything on the tile, such as `[TILES.WALL]` or `[TILES.ROOM, TILES.CHEST]`. The README has all values |
 | `dungeon.rooms[i]` as a list of tiles | `dungeon.rooms[i].tiles` |
 | `dungeon.paths` as lists of tiles, from every room to the middle | `dungeon.hallways[i].tiles`, from room to room. `dungeon.hallways[i].rooms` says which |
 | `dungeon.walkableCells` | Gone. All rooms are always connected |
