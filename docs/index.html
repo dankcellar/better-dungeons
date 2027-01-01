@@ -428,6 +428,35 @@
         8: "#4b5158",
         9: "#97876f",
       };
+      // What is written on a tile when the name of the furniture is too long for it.
+      const SHORT_NAMES = {
+        [TILES.COUNTER]: "Cntr",
+        [TILES.WORKBENCH]: "Work",
+        [TILES.ALCHEMY_TABLE]: "Alch",
+        [TILES.LECTERN]: "Lect",
+        [TILES.BUNK_BED]: "Bunk",
+        [TILES.BEDROLL]: "Bedrl",
+        [TILES.SARCOPHAGUS]: "Sarc",
+        [TILES.BOOKCASE]: "Books",
+        [TILES.CABINET]: "Cab",
+        [TILES.WEAPON_RACK]: "Weap",
+        [TILES.FIREPLACE]: "Fire",
+        [TILES.CAULDRON]: "Cauld",
+        [TILES.CAMPFIRE]: "Camp",
+        [TILES.MILLSTONE]: "Mill",
+        [TILES.MACHINE]: "Mach",
+        [TILES.CRYSTAL]: "Cryst",
+        [TILES.TELESCOPE]: "Tele",
+        [TILES.FOUNTAIN]: "Fount",
+        [TILES.BATHTUB]: "Bath",
+        [TILES.MUSHROOM]: "Mush",
+        [TILES.STALAGMITE]: "Stalg",
+        [TILES.BALLISTA]: "Balli",
+        [TILES.BARRICADE]: "Barri",
+        [TILES.TRAINING_DUMMY]: "Dummy",
+        [TILES.TORTURE_RACK]: "Tort",
+        [TILES.MAGIC_CIRCLE]: "Magic",
+      };
       const LINE_COLOR = "rgba(30, 42, 36, 0.13)";
       // Color of the rooms per theme.
       const THEME_COLORS = {
@@ -535,21 +564,25 @@
 
       /**
        * Draws the furniture on a tile as squares, from the bottom to the top. What is below can
-       * be seen at the sides, and the upper one has its value.
+       * be seen at the sides, and the upper one has its name.
        */
-      const drawValues = (pen, tile, x, y) => {
+      const drawNames = (pen, tile, x, y) => {
         const types = tile.filter(getGroupColor);
+        const getEdge = (i) => 0.05 + i * 0.07;
         types.forEach((type, i) => {
-          const edge = 0.08 + i * 0.1;
+          const edge = getEdge(i);
           pen.fillStyle = getGroupColor(type);
           pen.fillRect(x + edge, y + edge, 1 - 2 * edge, 1 - 2 * edge);
         });
         if (types.length > 0) {
           pen.fillStyle = "#ffffff";
-          pen.font = "bold 0.36px sans-serif";
+          pen.font = "bold 0.3px sans-serif";
           pen.textAlign = "center";
           pen.textBaseline = "middle";
-          pen.fillText(types.at(-1), x + 0.5, y + 0.52);
+          const type = types.at(-1);
+          const name = SHORT_NAMES[type] ?? getLabel(getFurnitureName(type));
+          // A name that is still too wide gets narrower letters.
+          pen.fillText(name, x + 0.5, y + 0.52, 0.94 - 2 * getEdge(types.length - 1));
         }
       };
 
@@ -574,7 +607,7 @@
               context.strokeRect(x, y, 1, 1);
             }
             if (view === "tiles") {
-              drawValues(context, tile, x, y);
+              drawNames(context, tile, x, y);
             }
             if (tile.includes(TILES.COLUMN)) {
               columns.push({ x, y });
@@ -760,7 +793,7 @@
           } else {
             pen.fillStyle = TILE_COLORS[type] ?? "transparent";
             pen.fillRect(0, 0, 1, 1);
-            drawValues(pen, [type], 0, 0);
+            drawNames(pen, [type], 0, 0);
           }
           item.append(picture, `${getLabel(name)} (${count})`);
           furnitureLegend.append(item);
