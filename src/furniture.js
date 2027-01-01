@@ -1,6 +1,7 @@
-/** @import { Facing, Furniture, FurnitureType, Point, Rectangle } from "../index.js" */
+/** @import { Facing, Furniture, Point, Rectangle, Tile } from "../index.js" */
 /** @import { Direction, Drawing } from "./types.js" */
 import { DIRECTIONS, getFront, getMiddle, getTiles } from "./rectangles.js";
+import { TILES } from "./tiles.js";
 
 /**
  * How a piece of furniture is read from a drawing, and which way it faces:
@@ -10,10 +11,10 @@ import { DIRECTIONS, getFront, getMiddle, getTiles } from "./rectangles.js";
  * - `isFlat`: it lies on the floor, so you can walk on it and other pieces can stand on it.
  * - `isWay`: it leads over or along something, so it does not go on below a pool or a pit.
  * - `isTrack`: it is a line that can turn and cross itself.
- * - `isDeep`: it lies in the floor, so it goes on below boats and around columns.
+ * - `isDeep`: it takes the place of the floor, and goes on below boats and around columns.
  * - `partners`: it faces one of these symbols next to it, as a chair a table.
  * @typedef {object} Kind
- * @property {FurnitureType} type
+ * @property {Tile} type
  * @property {boolean} [isSingle]
  * @property {boolean} [isLong]
  * @property {boolean} [isOpen]
@@ -26,97 +27,108 @@ import { DIRECTIONS, getFront, getMiddle, getTiles } from "./rectangles.js";
 
 /** @type {Record<string, Kind>} */
 const KINDS = {
+  // Instead of the floor.
+  "~": { type: TILES.POOL, isDeep: true },
+  "%": { type: TILES.LAVA, isDeep: true },
+  V: { type: TILES.PIT, isDeep: true },
   // To sit and work at.
-  c: { type: "chair", isSingle: true, partners: "td-wyLAOn" },
-  s: { type: "stool", isSingle: true, partners: "td-wyLA" },
-  b: { type: "bench", partners: "t" },
-  T: { type: "throne" },
-  t: { type: "table" },
-  d: { type: "desk", partners: "cs" },
-  "-": { type: "counter" },
-  w: { type: "workbench" },
-  y: { type: "alchemy table" },
-  L: { type: "lectern", isSingle: true },
+  c: { type: TILES.CHAIR, isSingle: true, partners: "td-wyLAOn" },
+  s: { type: TILES.STOOL, isSingle: true, partners: "td-wyLA" },
+  b: { type: TILES.BENCH, partners: "t" },
+  T: { type: TILES.THRONE },
+  t: { type: TILES.TABLE },
+  d: { type: TILES.DESK, partners: "cs" },
+  "-": { type: TILES.COUNTER },
+  w: { type: TILES.WORKBENCH },
+  y: { type: TILES.ALCHEMY_TABLE },
+  L: { type: TILES.LECTERN, isSingle: true },
   // Beds and graves.
-  B: { type: "bed", isLong: true },
-  K: { type: "bunk bed", isLong: true },
-  r: { type: "bedroll", isLong: true },
-  f: { type: "coffin", isLong: true },
-  S: { type: "sarcophagus", isLong: true },
-  G: { type: "grave", isLong: true },
-  u: { type: "urn", isSingle: true },
-  x: { type: "bones" },
+  B: { type: TILES.BED, isLong: true },
+  K: { type: TILES.BUNK_BED, isLong: true },
+  r: { type: TILES.BEDROLL, isLong: true },
+  f: { type: TILES.COFFIN, isLong: true },
+  S: { type: TILES.SARCOPHAGUS, isLong: true },
+  G: { type: TILES.GRAVE, isLong: true },
+  u: { type: TILES.URN, isSingle: true },
+  x: { type: TILES.BONES },
   // To keep things in.
-  C: { type: "chest" },
-  $: { type: "gold" },
-  l: { type: "barrel", isSingle: true },
-  q: { type: "crate", isSingle: true },
-  z: { type: "sack", isSingle: true },
-  k: { type: "bookcase" },
-  h: { type: "shelf" },
-  v: { type: "cabinet" },
-  W: { type: "weapon rack" },
-  a: { type: "armor", isSingle: true },
-  O: { type: "mirror" },
+  C: { type: TILES.CHEST },
+  $: { type: TILES.GOLD },
+  l: { type: TILES.BARREL, isSingle: true },
+  q: { type: TILES.CRATE, isSingle: true },
+  z: { type: TILES.SACK, isSingle: true },
+  k: { type: TILES.BOOKCASE },
+  h: { type: TILES.SHELF },
+  v: { type: TILES.CABINET },
+  W: { type: TILES.WEAPON_RACK },
+  a: { type: TILES.ARMOR, isSingle: true },
+  O: { type: TILES.MIRROR },
   // With fire, to cook and to forge.
-  F: { type: "fireplace" },
-  E: { type: "oven" },
-  p: { type: "cauldron" },
-  "*": { type: "campfire" },
-  H: { type: "forge" },
-  J: { type: "anvil", isSingle: true },
-  M: { type: "millstone" },
-  m: { type: "machine" },
+  F: { type: TILES.FIREPLACE },
+  E: { type: TILES.OVEN },
+  p: { type: TILES.CAULDRON },
+  "*": { type: TILES.CAMPFIRE },
+  H: { type: TILES.FORGE },
+  J: { type: TILES.ANVIL, isSingle: true },
+  M: { type: TILES.MILLSTONE },
+  m: { type: TILES.MACHINE },
   // Grand things.
-  A: { type: "altar" },
-  I: { type: "statue" },
-  R: { type: "organ" },
-  D: { type: "crystal" },
-  ">": { type: "telescope" },
-  n: { type: "portal" },
+  A: { type: TILES.ALTAR },
+  I: { type: TILES.STATUE },
+  R: { type: TILES.ORGAN },
+  D: { type: TILES.CRYSTAL },
+  ">": { type: TILES.TELESCOPE },
+  n: { type: TILES.PORTAL },
   // With water.
-  "@": { type: "fountain" },
-  Q: { type: "well" },
-  "~": { type: "pool", isDeep: true },
-  N: { type: "bathtub", isLong: true },
-  P: { type: "privy", isSingle: true },
-  j: { type: "trough" },
-  U: { type: "boat", isLong: true },
+  "@": { type: TILES.FOUNTAIN },
+  Q: { type: TILES.WELL },
+  N: { type: TILES.BATHTUB, isLong: true },
+  P: { type: TILES.PRIVY, isSingle: true },
+  j: { type: TILES.TROUGH },
+  U: { type: TILES.BOAT, isLong: true },
   // In caves and dens.
-  "!": { type: "mushroom" },
-  "?": { type: "plant" },
-  "[": { type: "log", isLong: true },
-  e: { type: "nest" },
-  ",": { type: "rubble" },
-  "<": { type: "ore" },
-  ";": { type: "hay" },
-  i: { type: "stalagmite" },
-  "&": { type: "web" },
-  "%": { type: "lava", isDeep: true },
-  V: { type: "pit", isDeep: true },
+  "!": { type: TILES.MUSHROOM },
+  "?": { type: TILES.PLANT },
+  "[": { type: TILES.LOG, isLong: true },
+  e: { type: TILES.NEST },
+  ",": { type: TILES.RUBBLE },
+  "<": { type: TILES.ORE },
+  ";": { type: TILES.HAY },
+  i: { type: TILES.STALAGMITE },
+  "&": { type: TILES.WEB },
   // To fight and to lock up.
-  "}": { type: "ballista" },
-  "/": { type: "barricade" },
-  Y: { type: "training dummy", isSingle: true },
-  X: { type: "cage" },
-  Z: { type: "torture rack", isLong: true },
-  g: { type: "cart", isLong: true },
+  "}": { type: TILES.BALLISTA },
+  "/": { type: TILES.BARRICADE },
+  Y: { type: TILES.TRAINING_DUMMY, isSingle: true },
+  X: { type: TILES.CAGE },
+  Z: { type: TILES.TORTURE_RACK, isLong: true },
+  g: { type: TILES.CART, isLong: true },
   // To walk on.
-  "^": { type: "stairs", isFlat: true, isWay: true },
-  ":": { type: "hatch", isFlat: true },
-  "=": { type: "rug", isFlat: true },
-  _: { type: "dais", isOpen: true, isFlat: true },
-  "]": { type: "bridge", isOpen: true, isFlat: true, isWay: true, partners: ".+^=_(" },
-  "|": { type: "rails", isFlat: true, isTrack: true },
-  "(": { type: "magic circle", isFlat: true },
+  "^": { type: TILES.STAIRS, isFlat: true, isWay: true },
+  ":": { type: TILES.HATCH, isFlat: true },
+  "=": { type: TILES.RUG, isFlat: true },
+  _: { type: TILES.DAIS, isOpen: true, isFlat: true },
+  "]": { type: TILES.BRIDGE, isOpen: true, isFlat: true, isWay: true, partners: ".+^=_(" },
+  "|": { type: TILES.RAILS, isFlat: true, isTrack: true },
+  "(": { type: TILES.MAGIC_CIRCLE, isFlat: true },
 };
 
-/** All types of furniture. */
-export const FURNITURE = Object.freeze(Object.values(KINDS).map(({ type }) => type));
+/** Furniture that takes the place of the floor. */
+export const DEEP_TILES = Object.values(KINDS)
+  .filter(({ isDeep }) => isDeep)
+  .map(({ type }) => type);
 
 // What people look at when they do not sit at a table, the most important first.
-/** @type {FurnitureType[]} */
-const SIGHTS = ["throne", "altar", "lectern", "organ", "cage", "statue", "campfire", "fireplace"];
+const SIGHTS = [
+  TILES.THRONE,
+  TILES.ALTAR,
+  TILES.LECTERN,
+  TILES.ORGAN,
+  TILES.CAGE,
+  TILES.STATUE,
+  TILES.CAMPFIRE,
+  TILES.FIREPLACE,
+];
 
 /** @type {(Direction & {facing: Facing})[]} */
 const FACINGS = DIRECTIONS.map(({ dx, dy }) => ({
@@ -332,9 +344,9 @@ export const getFurniture = (drawing) => {
       width: piece.width,
       height: piece.height,
       facing: getFacing(piece, pieces, drawing),
-      isSolid: !piece.kind.isFlat,
+      isFlat: Boolean(piece.kind.isFlat),
     }))
-    .sort((a, b) => Number(a.isSolid) - Number(b.isSolid));
+    .sort((a, b) => Number(b.isFlat) - Number(a.isFlat));
   knownFurniture.set(drawing, furniture);
   return furniture;
 };

@@ -19,7 +19,8 @@ src/index.js leads through all steps: getSettings() checks the options, createPl
 | src/furniture.js | Finds the furniture in a drawing, and which way it faces |
 | src/plain-rooms.js | Draws the rooms of the theme plain |
 | src/draw.js | Draws a finished plan into a grid, and decides about doors |
-| src/rectangles.js, src/random.js, src/tiles.js | Helpers |
+| src/tiles.js | The enum of everything that can be on a tile |
+| src/rectangles.js, src/random.js | Helpers |
 | src/types.d.ts | Types that are only used inside the package |
 | docs/ | The demo. furniture.js has the pictures of the furniture. bundle.js is built and not committed |
 
@@ -30,7 +31,7 @@ src/index.js leads through all steps: getSettings() checks the options, createPl
 - Math.sin(), Math.hypot() and similar functions differ in the last digits between browsers. A result must not depend on them, which is why src/main-path.js rounds.
 - Every theme needs rooms of every size, some of them with entrances on two sides. Otherwise the main path cannot lead on.
 - Speed matters. 60 rooms take about 0.05 seconds, and 1,000 rooms of mixed themes 2 to 7 seconds. Maps with only large rooms are the slowest, and 1,000 of them take 10 to 20 seconds.
-- A new type of furniture needs a symbol in src/furniture.js, its name in index.d.ts, a picture in docs/furniture.js and a line in README.md.
+- A new type of furniture needs a value in src/tiles.js and index.d.ts, a symbol in src/furniture.js, a picture in docs/furniture.js and a line in README.md. Never change a value that is already in a release, because saved dungeons have it.
 - When options, output or rules change, update index.d.ts, README.md, CHANGELOG.md and the demo.
 - Try a change of the demo in a browser, also at the width of a phone: every layout, the theme plain, one room, and an option with a wrong value.
 

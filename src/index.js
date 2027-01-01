@@ -6,7 +6,6 @@ import createPlan from "./planner.js";
 
 export { LAYOUTS } from "./options.js";
 export { THEMES } from "./drawings.js";
-export { FURNITURE } from "./furniture.js";
 export { TILES } from "./tiles.js";
 
 // See index.d.ts for what these do.

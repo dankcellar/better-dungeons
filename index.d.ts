@@ -1,17 +1,102 @@
 /**
- * What is on a tile: 1 wall, 2 room, 3 hallway, 4 door or 5 support column. You cannot
- * walk on walls and columns.
+ * Everything that can be on a tile. The first values say what the ground is: `ROOM`,
+ * `HALLWAY` and `DOOR` are floor that you can walk on. The values from 101 on are furniture.
  */
-export type Tile = 1 | 2 | 3 | 4 | 5;
-
-/** The names of the tile values. */
 export declare const TILES: Readonly<{
   WALL: 1;
   ROOM: 2;
   HALLWAY: 3;
   DOOR: 4;
+  /** A support column. It stands on the floor, but it is solid like a wall. */
   COLUMN: 5;
+  // There is no floor in these.
+  POOL: 6;
+  LAVA: 7;
+  PIT: 8;
+  // To sit and work at.
+  CHAIR: 101;
+  STOOL: 102;
+  BENCH: 103;
+  THRONE: 104;
+  TABLE: 105;
+  DESK: 106;
+  COUNTER: 107;
+  WORKBENCH: 108;
+  ALCHEMY_TABLE: 109;
+  LECTERN: 110;
+  // Beds and graves.
+  BED: 201;
+  BUNK_BED: 202;
+  BEDROLL: 203;
+  COFFIN: 204;
+  SARCOPHAGUS: 205;
+  GRAVE: 206;
+  URN: 207;
+  BONES: 208;
+  // To keep things in.
+  CHEST: 301;
+  GOLD: 302;
+  BARREL: 303;
+  CRATE: 304;
+  SACK: 305;
+  BOOKCASE: 306;
+  SHELF: 307;
+  CABINET: 308;
+  WEAPON_RACK: 309;
+  ARMOR: 310;
+  MIRROR: 311;
+  // With fire, to cook and to forge.
+  FIREPLACE: 401;
+  OVEN: 402;
+  CAULDRON: 403;
+  CAMPFIRE: 404;
+  FORGE: 405;
+  ANVIL: 406;
+  MILLSTONE: 407;
+  MACHINE: 408;
+  // Grand things.
+  ALTAR: 501;
+  STATUE: 502;
+  ORGAN: 503;
+  CRYSTAL: 504;
+  TELESCOPE: 505;
+  PORTAL: 506;
+  // With water.
+  FOUNTAIN: 601;
+  WELL: 602;
+  BATHTUB: 603;
+  PRIVY: 604;
+  TROUGH: 605;
+  BOAT: 606;
+  // In caves and dens.
+  MUSHROOM: 701;
+  PLANT: 702;
+  LOG: 703;
+  NEST: 704;
+  RUBBLE: 705;
+  ORE: 706;
+  HAY: 707;
+  STALAGMITE: 708;
+  WEB: 709;
+  // To fight and to lock up.
+  BALLISTA: 801;
+  BARRICADE: 802;
+  TRAINING_DUMMY: 803;
+  CAGE: 804;
+  TORTURE_RACK: 805;
+  CART: 806;
+  // To walk on.
+  STAIRS: 901;
+  HATCH: 902;
+  RUG: 903;
+  DAIS: 904;
+  BRIDGE: 905;
+  RAILS: 906;
+  MAGIC_CIRCLE: 907;
 }>;
+
+/** A value of TILES. */
+export type Tile = (typeof TILES)[keyof typeof TILES];
 
 /** The style of the pre-made rooms. */
 export type Theme =
@@ -79,7 +164,7 @@ export interface Room extends Rectangle {
   kind: string | null;
   /** The free tile closest to the middle. Nothing on it is in the way. */
   center: Point;
-  /** All tiles of the floor, including the doors. Furniture stands on some of them. */
+  /** All tiles of the room without its walls. Columns and furniture stand on some of them. */
   tiles: Point[];
   /**
    * Everything that stands or lies on the floor, from the bottom to the top. Flat pieces,
@@ -88,100 +173,21 @@ export interface Room extends Rectangle {
   furniture: Furniture[];
 }
 
-/** What stands or lies on the floor of a room. */
-export type FurnitureType =
-  | "chair"
-  | "stool"
-  | "bench"
-  | "throne"
-  | "table"
-  | "desk"
-  | "counter"
-  | "workbench"
-  | "alchemy table"
-  | "lectern"
-  | "bed"
-  | "bunk bed"
-  | "bedroll"
-  | "coffin"
-  | "sarcophagus"
-  | "grave"
-  | "urn"
-  | "bones"
-  | "chest"
-  | "gold"
-  | "barrel"
-  | "crate"
-  | "sack"
-  | "bookcase"
-  | "shelf"
-  | "cabinet"
-  | "weapon rack"
-  | "armor"
-  | "mirror"
-  | "fireplace"
-  | "oven"
-  | "cauldron"
-  | "campfire"
-  | "forge"
-  | "anvil"
-  | "millstone"
-  | "machine"
-  | "altar"
-  | "statue"
-  | "organ"
-  | "crystal"
-  | "telescope"
-  | "portal"
-  | "fountain"
-  | "well"
-  | "pool"
-  | "bathtub"
-  | "privy"
-  | "trough"
-  | "boat"
-  | "mushroom"
-  | "plant"
-  | "log"
-  | "nest"
-  | "rubble"
-  | "ore"
-  | "hay"
-  | "stalagmite"
-  | "web"
-  | "lava"
-  | "pit"
-  | "ballista"
-  | "barricade"
-  | "training dummy"
-  | "cage"
-  | "torture rack"
-  | "cart"
-  | "stairs"
-  | "hatch"
-  | "rug"
-  | "dais"
-  | "bridge"
-  | "rails"
-  | "magic circle";
-
 /** The sides of the map. */
 export type Facing = "north" | "east" | "south" | "west";
 
 /** A piece of furniture. Its rectangle is a part of the floor of its room. */
 export interface Furniture extends Rectangle {
-  type: FurnitureType;
+  /** What it is, such as `TILES.CHEST`. */
+  type: Tile;
   /**
    * Where its front is, for example the foot of a bed or the seat of a throne. To show it
    * with a picture, draw the picture with the front at the bottom, and turn it.
    */
   facing: Facing;
-  /** Whether it is in the way. You can walk on rugs, stairs and other flat things. */
-  isSolid: boolean;
+  /** Whether it lies flat on the floor, such as a rug, stairs or a bridge. */
+  isFlat: boolean;
 }
-
-/** All types of furniture. */
-export declare const FURNITURE: readonly FurnitureType[];
 
 /** A hallway, or a doorway between two rooms that share a wall. */
 export interface Hallway {
@@ -197,8 +203,11 @@ export interface Dungeon {
   /** Size of the grid. */
   width: number;
   height: number;
-  /** The tiles, read as `grid[y][x]`. */
-  grid: Tile[][];
+  /**
+   * Everything that is on a tile, from the bottom to the top, read as `grid[y][x]`. A tile
+   * with a chest is `[TILES.ROOM, TILES.CHEST]`.
+   */
+  grid: Tile[][][];
   /** For every tile the index of its room, or -1. Read as `roomIndexes[y][x]`. */
   roomIndexes: number[][];
   rooms: Room[];

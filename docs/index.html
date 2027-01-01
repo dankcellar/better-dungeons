@@ -356,9 +356,13 @@
               <input type="range" name="zoom" min="1" max="6" step="0.25" value="1" />
             </label>
 
-            <label class="check">
-              <input type="checkbox" name="furniture" checked />
-              Show the furniture
+            <label>
+              Show
+              <select name="view">
+                <option value="tiles">What every tile is</option>
+                <option value="pictures">Pictures of the furniture</option>
+                <option value="floors">Only rooms and hallways</option>
+              </select>
             </label>
 
             <label class="check">
@@ -393,7 +397,7 @@
     <script src="bundle.js"></script>
     <script src="furniture.js"></script>
     <script>
-      const { createDungeonSteps, FURNITURE, THEMES, TILES } = betterDungeons;
+      const { createDungeonSteps, THEMES, TILES } = betterDungeons;
 
       // Browsers only show a canvas up to a certain number of pixels.
       const MAX_PIXELS = 2 ** 24;
@@ -408,6 +412,21 @@
         [TILES.WALL]: WALL_COLOR,
         [TILES.HALLWAY]: "#5f9a6f",
         [TILES.DOOR]: "#b4460f",
+        [TILES.POOL]: "#4d9fd3",
+        [TILES.LAVA]: "#f0762b",
+        [TILES.PIT]: "#17110c",
+      };
+      // Colors of the furniture. The values of a group start with the same digit.
+      const GROUP_COLORS = {
+        1: "#8a5a2b",
+        2: "#4a66a8",
+        3: "#a87a08",
+        4: "#b8284a",
+        5: "#7a4cc4",
+        6: "#1b7fb0",
+        7: "#38701f",
+        8: "#4b5158",
+        9: "#97876f",
       };
       const LINE_COLOR = "rgba(30, 42, 36, 0.13)";
       // Color of the rooms per theme.
@@ -449,7 +468,11 @@
         trough: [2, 1],
       };
 
-      const ROOM_NAME_HINT = "Point at a room to see its name.";
+      const ROOM_NAME_HINT = "Point at a room to see its name and what is on a tile.";
+      // The names of all values of TILES.
+      const TILE_NAMES = Object.fromEntries(
+        Object.entries(TILES).map(([name, value]) => [value, name]),
+      );
 
       const map = document.getElementById("map");
       const canvas = map.querySelector("canvas");
@@ -474,8 +497,11 @@
       // Timer of the next step.
       let timer = 0;
 
-      /** Returns the name of a theme with a capital letter. */
-      const getThemeLabel = (theme) => theme[0].toUpperCase() + theme.slice(1);
+      /** Returns a name with a capital letter. */
+      const getLabel = (name) => name[0].toUpperCase() + name.slice(1);
+
+      /** Returns the name of a type of furniture, such as "bunk bed" for BUNK_BED. */
+      const getFurnitureName = (type) => TILE_NAMES[type].toLowerCase().replaceAll("_", " ");
 
       /** Adds a color and what it stands for to a legend. */
       const addSwatch = (legend, label, background) => {
@@ -494,11 +520,7 @@
       addSwatch(tileLegend, "Column", `radial-gradient(${WALL_COLOR} 45%, ${ROOM_COLOR} 50%)`);
 
       /** Finds the room on a tile, if there is one. */
-      const getRoomAt = ({ grid, roomIndexes, rooms }, x, y) => {
-        // A column belongs to no room, but there is always floor next to it.
-        const isColumn = grid[y]?.[x] === TILES.COLUMN;
-        return rooms[roomIndexes[y]?.[isColumn ? x - 1 : x]];
-      };
+      const getRoomAt = ({ roomIndexes, rooms }, x, y) => rooms[roomIndexes[y]?.[x]];
 
       /** Draws a circle around the middle of a tile. */
       const drawCircle = ({ x, y }, radius, color) => {
@@ -508,34 +530,64 @@
         context.fill();
       };
 
+      /** Returns the color of a type of furniture, or nothing for the ground and columns. */
+      const getGroupColor = (type) => GROUP_COLORS[Math.floor(type / 100)];
+
+      /**
+       * Draws the furniture on a tile as squares, from the bottom to the top. What is below can
+       * be seen at the sides, and the upper one has its value.
+       */
+      const drawValues = (pen, tile, x, y) => {
+        const types = tile.filter(getGroupColor);
+        types.forEach((type, i) => {
+          const edge = 0.08 + i * 0.1;
+          pen.fillStyle = getGroupColor(type);
+          pen.fillRect(x + edge, y + edge, 1 - 2 * edge, 1 - 2 * edge);
+        });
+        if (types.length > 0) {
+          pen.fillStyle = "#ffffff";
+          pen.font = "bold 0.36px sans-serif";
+          pen.textAlign = "center";
+          pen.textBaseline = "middle";
+          pen.fillText(types.at(-1), x + 0.5, y + 0.52);
+        }
+      };
+
       /**
        * Draws a dungeon onto the canvas. With the step before it, only what is new is drawn.
        */
       const drawDungeon = (dungeon, before) => {
+        const view = inputs.view.value;
         const columns = [];
-        context.lineWidth = 0.04;
         dungeon.grid.forEach((row, y) => {
           row.forEach((tile, x) => {
-            if (tile === before?.grid[y][x]) {
+            // A new room or hallway is where a wall was, and a wall has nothing else on it.
+            if (tile[0] === before?.grid[y][x][0]) {
               return;
             }
             context.fillStyle =
-              TILE_COLORS[tile] ?? THEME_COLORS[getRoomAt(dungeon, x, y).theme];
+              TILE_COLORS[tile[0]] ?? THEME_COLORS[getRoomAt(dungeon, x, y).theme];
             context.fillRect(x, y, 1, 1);
-            if (tile !== TILES.WALL) {
+            if (tile[0] !== TILES.WALL) {
+              context.lineWidth = 0.04;
               context.strokeStyle = LINE_COLOR;
               context.strokeRect(x, y, 1, 1);
             }
-            if (tile === TILES.COLUMN) {
+            if (view === "tiles") {
+              drawValues(context, tile, x, y);
+            }
+            if (tile.includes(TILES.COLUMN)) {
               columns.push({ x, y });
             }
           });
         });
-        if (inputs.furniture.checked) {
+        if (view === "pictures") {
           dungeon.rooms
             .slice(before?.rooms.length ?? 0)
             .flatMap(({ furniture }) => furniture)
-            .forEach((piece) => drawFurniture(context, piece));
+            .forEach((piece) =>
+              drawFurniture(context, { ...piece, type: getFurnitureName(piece.type) }),
+            );
         }
         // A column can stand on a rug or in a pool.
         columns.forEach((column) => {
@@ -549,17 +601,18 @@
         tile.x >= x && tile.x < x + width && tile.y >= y && tile.y < y + height;
 
       /** Finds the tiles from the middle of one room to the middle of the next one. */
-      const findWay = ({ rooms, hallways }, from, to) => {
+      const findWay = ({ grid, rooms, hallways }, from, to) => {
         const hallway = hallways.find(
           (other) => other.rooms.includes(from) && other.rooms.includes(to),
         );
         const getKey = ({ x, y }) => `${x},${y}`;
         const obstacles = [rooms[from], rooms[to]]
           .flatMap(({ furniture }) => furniture)
-          .filter(({ isSolid }) => isSolid);
+          .filter(({ isFlat }) => !isFlat);
         const unvisited = new Set(
           [rooms[from], hallway, rooms[to]]
             .flatMap(({ tiles }) => tiles)
+            .filter(({ x, y }) => !grid[y][x].includes(TILES.COLUMN))
             .filter((tile) => !obstacles.some((piece) => isInside(tile, piece)))
             .map(getKey),
         );
@@ -668,25 +721,29 @@
         };
         addText(`Main path: ${mainPath.map((room) => rooms[room].name).join(" → ")}.`);
         new Set(rooms.map(({ theme }) => theme)).forEach((theme) => {
-          addSwatch(themeLegend, getThemeLabel(theme), THEME_COLORS[theme]);
+          addSwatch(themeLegend, getLabel(theme), THEME_COLORS[theme]);
           const names = rooms
             .filter((room, index) => room.theme === theme && !mainPath.includes(index))
             .map(({ name }) => name);
           if (names.length > 0) {
             // A name can be on the map more than once.
-            addText(`${getThemeLabel(theme)}: ${[...new Set(names)].join(", ")}.`);
+            addText(`${getLabel(theme)}: ${[...new Set(names)].join(", ")}.`);
           }
         });
       };
 
       /** Shows all types of furniture on the map, and how often there is each of them. */
       const showFurnitureLegend = ({ rooms }) => {
+        furnitureLegend.textContent = "";
+        const view = inputs.view.value;
         const pieces = rooms.flatMap(({ furniture }) => furniture);
-        FURNITURE.forEach((type) => {
+        Object.values(TILES).forEach((type) => {
           const count = pieces.filter((piece) => piece.type === type).length;
-          if (count === 0) {
+          // Without furniture, there still is water, lava or a pit instead of the floor.
+          if (count === 0 || (view === "floors" && !(type in TILE_COLORS))) {
             return;
           }
+          const name = getFurnitureName(type);
           const item = document.createElement("div");
           item.className = "swatch";
           const picture = document.createElement("canvas");
@@ -694,17 +751,23 @@
           picture.height = 52;
           picture.style.width = "26px";
           const pen = picture.getContext("2d");
-          const [width, height] = LEGEND_SIZES[type] ?? [1, 1];
+          const [width, height] = (view === "pictures" && LEGEND_SIZES[name]) || [1, 1];
           const size = Math.max(width, height);
           pen.scale(picture.width / size, picture.height / size);
           pen.translate((size - width) / 2, (size - height) / 2);
-          drawFurniture(pen, { type, x: 0, y: 0, width, height, facing: "south" });
-          item.append(picture, `${getThemeLabel(type)} (${count})`);
+          if (view === "pictures") {
+            drawFurniture(pen, { type: name, x: 0, y: 0, width, height, facing: "south" });
+          } else {
+            pen.fillStyle = TILE_COLORS[type] ?? "transparent";
+            pen.fillRect(0, 0, 1, 1);
+            drawValues(pen, [type], 0, 0);
+          }
+          item.append(picture, `${getLabel(name)} (${count})`);
           furnitureLegend.append(item);
         });
       };
 
-      /** Shows what is under the pointer: the room, its size and a piece of furniture. */
+      /** Shows what is under the pointer: the room, its size and everything on the tile. */
       const showRoomNameAt = ({ clientX, clientY }) => {
         if (shownDungeon === null || roomNameText.textContent === "") {
           return;
@@ -717,11 +780,9 @@
           roomNameText.textContent = ROOM_NAME_HINT;
           return;
         }
-        const { name, theme, width, height, furniture } = room;
-        const piece = furniture.findLast((other) => isInside({ x, y }, other));
-        roomNameText.textContent =
-          `${name} (${getThemeLabel(theme)}), ${width * FEET} by ${height * FEET} feet` +
-          (piece && inputs.furniture.checked ? `: ${piece.type}` : "");
+        const { name, theme, width, height } = room;
+        const things = shownDungeon.grid[y][x].map((type) => TILE_NAMES[type]).join(" + ");
+        roomNameText.textContent = `${name} (${getLabel(theme)}), ${width * FEET} by ${height * FEET} feet: ${things}`;
       };
 
       /** Gives the map the size that was chosen. What is in the middle stays there. */
@@ -831,10 +892,15 @@
       };
 
       THEMES.forEach((theme) => {
-        inputs.theme.add(new Option(getThemeLabel(theme), theme));
+        inputs.theme.add(new Option(getLabel(theme), theme));
       });
 
-      inputs.furniture.addEventListener("change", redraw);
+      inputs.view.addEventListener("change", () => {
+        redraw();
+        if (shownDungeon !== null && isFinished(shownDungeon)) {
+          showFurnitureLegend(shownDungeon);
+        }
+      });
       inputs.mainPath.addEventListener("change", redraw);
       // The main path is as wide on the screen as before.
       const resize = () => {

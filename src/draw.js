@@ -1,6 +1,6 @@
 /** @import { Dungeon, Point, Tile } from "../index.js" */
-/** @import { Plan, PlannedHallway, PlannedRoom } from "./types.js" */
-import { getFurniture } from "./furniture.js";
+/** @import { Drawing, Plan, PlannedHallway, PlannedRoom } from "./types.js" */
+import { DEEP_TILES, getFurniture } from "./furniture.js";
 import { expand, getDistance, getFront, getTiles, isWithin } from "./rectangles.js";
 import { TILES } from "./tiles.js";
 
@@ -8,22 +8,51 @@ import { TILES } from "./tiles.js";
 // this.
 const MIN_DOOR_DISTANCE = 10;
 
-// All other symbols are floor, with or without furniture on it.
-/** @type {Record<string, Tile>} */
+// What the symbols without a column or furniture stand for. Many tiles share these lists, so
+// every tile of the grid gets a copy.
+/** @type {Record<string, Tile[]>} */
 const SYMBOL_TILES = {
-  "#": TILES.WALL,
-  "+": TILES.DOOR,
-  o: TILES.COLUMN,
+  "#": [TILES.WALL],
+  "+": [TILES.DOOR],
+  ".": [TILES.ROOM],
 };
 
+/** @type {WeakMap<Drawing, Tile[][][]>} */
+const knownTiles = new WeakMap();
+
 /**
- * Finds the tile of a room's drawing.
- * @param {PlannedRoom} room
- * @param {Point} point - A place on the map.
- * @returns {Tile}
+ * Lists what is on every tile of a room's floor, from the bottom to the top.
+ * @param {Drawing} drawing
+ * @returns {Tile[][][]} Read as `tiles[y][x]`, counted from the first tile of the floor.
  */
-const getDrawnTile = ({ drawing, floor }, { x, y }) =>
-  SYMBOL_TILES[drawing.rows[y - floor.y + 1][x - floor.x + 1]] ?? TILES.ROOM;
+const getDrawnTiles = (drawing) => {
+  const known = knownTiles.get(drawing);
+  if (known) {
+    return known;
+  }
+  const { rows, width, height } = drawing;
+  const furniture = getFurniture(drawing);
+  const tiles = Array.from({ length: height }, (_, y) =>
+    Array.from({ length: width }, (__, x) => {
+      const symbol = rows[y + 1][x + 1];
+      if (symbol in SYMBOL_TILES) {
+        return SYMBOL_TILES[symbol];
+      }
+      const place = { x, y, width: 1, height: 1 };
+      const types = furniture.filter((piece) => isWithin(place, piece)).map(({ type }) => type);
+      // Two rails share the tile where they meet.
+      const things = [...new Set(types)];
+      if (symbol === "o") {
+        things.push(TILES.COLUMN);
+      }
+      // A pool or a pit takes the place of the floor, and of a dais around it.
+      const ground = things.findIndex((type) => DEEP_TILES.includes(type));
+      return ground === -1 ? [TILES.ROOM, ...things] : things.slice(ground);
+    }),
+  );
+  knownTiles.set(drawing, tiles);
+  return tiles;
+};
 
 /**
  * Finds the openings at the ends of a hallway, and chooses which of them have a door. It
@@ -36,7 +65,10 @@ const getOpenings = ({ parts, openings }, rooms) => {
   // Doors that are drawn right behind an entrance look like a part of it.
   const doors = openings.flatMap(({ room, dx, dy, ...entrance }) =>
     getTiles(getFront({ ...entrance, dx: -dx, dy: -dy }, 2))
-      .filter((point) => getDrawnTile(rooms[room], point) === TILES.DOOR)
+      .filter(({ x, y }) => {
+        const { drawing, floor } = rooms[room];
+        return getDrawnTiles(drawing)[y - floor.y][x - floor.x].includes(TILES.DOOR);
+      })
       .map((point) => ({ ...point, room })),
   );
   if (parts.length === 0) {
@@ -85,31 +117,36 @@ const drawDungeon = (plan, count = plan.rooms.length) => {
   // The grid always has the size of the finished map, with a wall around it.
   const { width, height, ...corner } = expand(plan.bounds, 1);
   const toGrid = (/** @type {Point} */ { x, y }) => ({ x: x - corner.x, y: y - corner.y });
-  /** @type {Tile[][]} */
-  const grid = Array.from({ length: height }, () => Array(width).fill(TILES.WALL));
+  /** @type {Tile[][][]} */
+  const grid = Array.from({ length: height }, () => Array(width).fill(undefined));
   /** @type {number[][]} */
   const roomIndexes = Array.from({ length: height }, () => Array(width).fill(-1));
 
   const rooms = plan.rooms.slice(0, count).map((room) => {
     const { drawing, floor } = room;
     const { name, theme, kind } = drawing;
-    const tiles = getTiles(floor).flatMap((point) => {
-      const tile = getDrawnTile(room, point);
-      const { x, y } = toGrid(point);
-      grid[y][x] = tile;
-      return tile === TILES.ROOM || tile === TILES.DOOR ? [{ x, y }] : [];
-    });
     const { x, y } = toGrid(floor);
+    const drawn = getDrawnTiles(drawing);
+    const tiles = getTiles({ ...floor, x, y }).filter((tile) => {
+      const things = drawn[tile.y - y][tile.x - x];
+      grid[tile.y][tile.x] = [...things];
+      return !things.includes(TILES.WALL);
+    });
     const furniture = getFurniture(drawing).map((piece) => ({
       ...piece,
       x: x + piece.x,
       y: y + piece.y,
     }));
-    const isFree = (/** @type {Point} */ tile) =>
-      grid[tile.y][tile.x] === TILES.ROOM &&
-      !furniture.some(
-        (piece) => piece.isSolid && isWithin({ ...tile, width: 1, height: 1 }, piece),
+    const isFree = (/** @type {Point} */ tile) => {
+      const things = grid[tile.y][tile.x];
+      return (
+        things.includes(TILES.ROOM) &&
+        !things.includes(TILES.COLUMN) &&
+        !furniture.some(
+          (piece) => !piece.isFlat && isWithin({ ...tile, width: 1, height: 1 }, piece),
+        )
       );
+    };
     const center = getClosest(tiles.filter(isFree), {
       x: x + (floor.width - 1) / 2,
       y: y + (floor.height - 1) / 2,
@@ -126,15 +163,15 @@ const drawDungeon = (plan, count = plan.rooms.length) => {
         .map(toGrid)
         .filter(({ x, y }) => {
           // The parts overlap at the corners.
-          const isNew = grid[y][x] !== TILES.HALLWAY;
-          grid[y][x] = TILES.HALLWAY;
+          const isNew = !grid[y][x];
+          grid[y][x] = [TILES.HALLWAY];
           return isNew;
         });
       getOpenings(hallway, plan.rooms)
         .filter(({ room }) => room < count)
         .forEach(({ room, cells, hasDoor }) => {
           cells.map(toGrid).forEach((point) => {
-            grid[point.y][point.x] = hasDoor ? TILES.DOOR : TILES.HALLWAY;
+            grid[point.y][point.x] = [hasDoor ? TILES.DOOR : TILES.HALLWAY];
             tiles.push(point);
             if (hasDoor) {
               rooms[room].tiles.push({ ...point });
@@ -147,6 +184,12 @@ const drawDungeon = (plan, count = plan.rooms.length) => {
       };
     });
 
+  // Everything else is wall.
+  grid.forEach((row) => {
+    for (let x = 0; x < width; x += 1) {
+      row[x] ??= [TILES.WALL];
+    }
+  });
   rooms.forEach(({ tiles }, index) => {
     tiles.forEach(({ x, y }) => {
       roomIndexes[y][x] = index;

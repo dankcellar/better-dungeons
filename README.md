@@ -23,9 +23,10 @@ import { createDungeon } from "better-dungeons";
 
 const dungeon = createDungeon({ rooms: 12, theme: "crypt", seed: "my seed" });
 
-// Print the map.
-const symbols = { 1: "#", 2: " ", 3: ".", 4: "+", 5: "o" };
-console.log(dungeon.grid.map((row) => row.map((tile) => symbols[tile]).join("")).join("\n"));
+// Print the map, with a symbol for what is at the top of every tile.
+const symbols = { 1: "#", 2: " ", 3: ".", 4: "+", 5: "o", 6: "~" };
+const getSymbol = (tile) => symbols[tile.at(-1)] ?? "x";
+console.log(dungeon.grid.map((row) => row.map(getSymbol).join("")).join("\n"));
 
 // Name the rooms on the way from the start to the end.
 console.log(dungeon.mainPath.map((room) => dungeon.rooms[room].name));
@@ -74,7 +75,7 @@ A dungeon is plain data, so you can save it as JSON or send it to a worker.
 
 | Property | Value |
 | --- | --- |
-| `grid` | The [tiles](#tiles), read as `grid[y][x]` |
+| `grid` | Everything that is on each of the [tiles](#tiles), read as `grid[y][x]` |
 | `width`, `height` | Size of the grid |
 | `rooms` | All [rooms](#rooms) |
 | `hallways` | All hallways, and doorways between two rooms that share a wall. Each has the indexes of its `rooms` and its `tiles` |
@@ -85,13 +86,50 @@ A dungeon is plain data, so you can save it as JSON or send it to a worker.
 
 ### Tiles
 
-`TILES`, which you can import from the package, has these values under the names `WALL`, `ROOM`, `HALLWAY`, `DOOR` and `COLUMN`.
+`grid[y][x]` lists everything that is on a tile, from the bottom to the top. The values are those of the enum `TILES`, which you can import from the package. One tile is a square of 5 by 5 feet, as in Dungeons & Dragons.
 
-- `1`: wall
-- `2`: room
-- `3`: hallway
-- `4`: door, which belongs to a room
-- `5`: support column, which is solid like a wall
+| Value | Name | What it is |
+| --- | --- | --- |
+| 1 | `WALL` | Wall, with nothing else on the tile |
+| 2 | `ROOM` | Floor of a room |
+| 3 | `HALLWAY` | Floor of a hallway |
+| 4 | `DOOR` | Door, which belongs to a room |
+| 5 | `COLUMN` | Support column. It stands on the floor, but it is solid like a wall |
+| 6 | `POOL` | Water instead of the floor |
+| 7 | `LAVA` | Lava instead of the floor |
+| 8 | `PIT` | Hole in the floor |
+| 101 to 907 | | [Furniture](#furniture), such as `CHEST` or `TABLE` |
+
+A chest stands on the floor of a room, so its tile is both:
+
+```js
+import { createDungeon, TILES } from "better-dungeons";
+
+const { grid } = createDungeon();
+// grid[y][x] is a list such as
+// [TILES.ROOM]                           the free floor of a room
+// [TILES.ROOM, TILES.CHEST]              a chest on the floor
+// [TILES.ROOM, TILES.RUG, TILES.TABLE]   a table on a rug
+// [TILES.POOL, TILES.BOAT]               a boat on the water
+
+const hasChest = (x, y) => grid[y][x].includes(TILES.CHEST);
+
+// Add what else is in the way in your game, such as TILES.STATUE.
+const OBSTACLES = [TILES.WALL, TILES.COLUMN, TILES.POOL, TILES.LAVA, TILES.PIT];
+const isWalkable = (x, y) => !OBSTACLES.some((value) => grid[y][x].includes(value));
+```
+
+The first value is always the ground: a wall, the floor of a room or a hallway, a door, or a pool, lava or a pit instead of the floor. What stands there follows, so a tile with a chest is still walkable floor. A bridge counts as floor: `[TILES.ROOM, TILES.BRIDGE]`.
+
+To show a dungeon with your own 2D tiles, draw one for every value in the list:
+
+```js
+grid.forEach((row, y) => {
+  row.forEach((tile, x) => {
+    tile.forEach((value) => drawPicture(pictures[value], x, y));
+  });
+});
+```
 
 ### Rooms
 
@@ -102,44 +140,45 @@ A dungeon is plain data, so you can save it as JSON or send it to a worker.
 | `kind` | What a pre-made room is for, such as `"kitchen"`, `"guard"` or `"tomb"`. See [all kinds](#kinds) |
 | `x`, `y`, `width`, `height` | The floor without the outer wall |
 | `center` | The free room tile closest to the middle, for example to put a player or a monster on |
-| `tiles` | All tiles of the floor, with the doors. Furniture stands on some of them |
-| `furniture` | Everything that stands or lies on the floor. See [furniture](#furniture) |
+| `tiles` | All tiles of the room without its walls. Columns and furniture stand on some of them |
+| `furniture` | Every piece of [furniture](#furniture) with its size and direction |
 
 Plain rooms have the name and kind `null`, and no furniture.
 
 ### Furniture
 
-Every pre-made room is furnished for what it is: a mess hall has long tables and benches, a throne room a throne on a dais with a carpet, and a dragon's lair a nest in a heap of gold. One tile is a square of 5 by 5 feet, as in Dungeons & Dragons, and every piece fills whole tiles.
+Every pre-made room is furnished for what it is: a mess hall has long tables and benches, a throne room a throne on a dais with a carpet, and a dragon's lair a nest in a heap of gold. The grid says which furniture is on a tile, and every piece fills whole tiles. Many are larger than one tile, so `room.furniture` also lists them as a whole:
 
 | Property | Value |
 | --- | --- |
-| `type` | What it is, such as `"table"`. `FURNITURE`, which you can import from the package, lists all types |
+| `type` | What it is, such as `TILES.TABLE` |
 | `x`, `y`, `width`, `height` | The tiles that it stands on |
 | `facing` | Where its front is: `"north"`, `"east"`, `"south"` or `"west"`. A bed has its foot there, and a chair its seat |
-| `isSolid` | Whether it is in the way. Rugs, stairs, bridges and other flat things are not. Pools, lava and pits are |
+| `isFlat` | Whether it lies flat on the floor, so that other pieces can stand on it, such as a rug, stairs or a bridge |
 
-The pieces are listed from the bottom to the top, so a rug comes before the table on it. Rugs and other flat pieces go on below furniture and columns, and a pool goes on below a boat. To show them with pictures, draw every picture with its front at the bottom, and turn it to the side that `facing` says. Furniture does not change the `grid`, so leave it out if you do not need it. [docs/furniture.js](docs/furniture.js) has the pictures of the demo.
+The pieces are listed from the bottom to the top, so a rug comes before the table on it. Rugs and other flat pieces go on below furniture and columns, and a pool goes on below a boat. To show a whole piece with a single picture, draw the picture with its front at the bottom, and turn it to the side that `facing` says.
 
 ```js
 // Find all treasure chests.
 const chests = dungeon.rooms.flatMap(({ furniture }) =>
-  furniture.filter(({ type }) => type === "chest"),
+  furniture.filter(({ type }) => type === TILES.CHEST),
 );
 ```
 
-These are all types, with the sizes that the rooms use: how many tiles a piece is wide, seen from its front, and how many it is deep. The symbols are for [adding a room](#adding-a-room).
+These are all types of furniture, with the sizes that the rooms use: how many tiles a piece is wide, seen from its front, and how many it is deep. The symbols are for [adding a room](#adding-a-room).
 
-| Furniture | Symbols |
-| --- | --- |
-| To sit and work at | `c` chair (1 x 1)<br>`s` stool (1 x 1)<br>`b` bench (1–7 x 1)<br>`T` throne (1–3 x 1–2)<br>`t` table (1–12 x 1–4)<br>`d` desk (1–3 x 1)<br>`-` counter (1–9 x 1)<br>`w` workbench (1–5 x 1)<br>`y` alchemy table (1–4 x 1)<br>`L` lectern (1 x 1) |
-| Beds and graves | `B` bed (1–2 x 2)<br>`K` bunk bed (1 x 2)<br>`r` bedroll (1 x 2)<br>`f` coffin (1 x 2)<br>`S` sarcophagus (1–2 x 2–4)<br>`G` grave (1 x 2)<br>`u` urn (1 x 1)<br>`x` bones (1–3 x 1–3) |
-| To keep things in | `C` chest (1–2 x 1)<br>`$` gold (1–6 x 1–3)<br>`l` barrel (1 x 1)<br>`q` crate (1 x 1)<br>`z` sack (1 x 1)<br>`k` bookcase (1–8 x 1)<br>`h` shelf (1–9 x 1)<br>`v` cabinet (1–3 x 1)<br>`W` weapon rack (1–5 x 1)<br>`a` armor (1 x 1)<br>`O` mirror (1–4 x 1) |
-| With fire, to cook and to forge | `F` fireplace (1–5 x 1)<br>`E` oven (1–3 x 1–3)<br>`p` cauldron (1–2 x 1–2)<br>`*` campfire (1–3 x 1–3)<br>`H` forge (2–4 x 1–4)<br>`J` anvil (1 x 1)<br>`M` millstone (1–3 x 1–3)<br>`m` machine (1–4 x 1–4) |
-| Grand things | `A` altar (1–5 x 1–3)<br>`I` statue (1–4 x 1–4)<br>`R` organ (2–6 x 1–2)<br>`D` crystal (1–3 x 1–3)<br>`>` telescope (1–3 x 1–3)<br>`n` portal (1–5 x 1) |
-| With water | `@` fountain (1–4 x 1–4)<br>`Q` well (1–3 x 1–3)<br>`~` pool (1–21 x 1–5)<br>`N` bathtub (1–2 x 2–3)<br>`P` privy (1 x 1)<br>`j` trough (1–5 x 1)<br>`U` boat (1–3 x 2–8) |
-| In caves and dens | `!` mushroom (1–3 x 1–3)<br>`?` plant (1–3 x 1–3)<br>`[` log (1–2 x 2–6)<br>`e` nest (1–5 x 1–4)<br>`,` rubble (1–3 x 1–3)<br>`<` ore (1–6 x 1–3)<br>`;` hay (1–4 x 1–4)<br>`i` stalagmite (1–2 x 1–2)<br>`&` web (1–3 x 1–3)<br>`%` lava (1–15 x 1–3)<br>`V` pit (1–11 x 1–7) |
-| To fight and to lock up | `}` ballista (1–3 x 1–3)<br>`/` barricade (1–5 x 1)<br>`Y` training dummy (1 x 1)<br>`X` cage (1–3 x 1–3)<br>`Z` torture rack (1–2 x 2–3)<br>`g` cart (1–2 x 2–4) |
-| To walk on | `^` stairs (2–8 x 1–7)<br>`:` hatch (1–2 x 1–2)<br>`=` rug (1–21 x 1–6)<br>`_` dais (1–13 x 1–13)<br>`]` bridge (1–4 x 1–9)<br>`\|` rails (2–21 x 1)<br>`(` magic circle (3–9 x 3–9) |
+| Furniture | Values | Sizes | Symbols |
+| --- | --- | --- | --- |
+| Instead of the floor | 6 `POOL`<br>7 `LAVA`<br>8 `PIT` | 1–21 x 1–5<br>1–15 x 1–3<br>1–11 x 1–7 | `~`<br>`%`<br>`V` |
+| To sit and work at | 101 `CHAIR`<br>102 `STOOL`<br>103 `BENCH`<br>104 `THRONE`<br>105 `TABLE`<br>106 `DESK`<br>107 `COUNTER`<br>108 `WORKBENCH`<br>109 `ALCHEMY_TABLE`<br>110 `LECTERN` | 1 x 1<br>1 x 1<br>1–7 x 1<br>1–3 x 1–2<br>1–12 x 1–4<br>1–3 x 1<br>1–9 x 1<br>1–5 x 1<br>1–4 x 1<br>1 x 1 | `c`<br>`s`<br>`b`<br>`T`<br>`t`<br>`d`<br>`-`<br>`w`<br>`y`<br>`L` |
+| Beds and graves | 201 `BED`<br>202 `BUNK_BED`<br>203 `BEDROLL`<br>204 `COFFIN`<br>205 `SARCOPHAGUS`<br>206 `GRAVE`<br>207 `URN`<br>208 `BONES` | 1–2 x 2<br>1 x 2<br>1 x 2<br>1 x 2<br>1–2 x 2–4<br>1 x 2<br>1 x 1<br>1–3 x 1–3 | `B`<br>`K`<br>`r`<br>`f`<br>`S`<br>`G`<br>`u`<br>`x` |
+| To keep things in | 301 `CHEST`<br>302 `GOLD`<br>303 `BARREL`<br>304 `CRATE`<br>305 `SACK`<br>306 `BOOKCASE`<br>307 `SHELF`<br>308 `CABINET`<br>309 `WEAPON_RACK`<br>310 `ARMOR`<br>311 `MIRROR` | 1–2 x 1<br>1–6 x 1–3<br>1 x 1<br>1 x 1<br>1 x 1<br>1–8 x 1<br>1–9 x 1<br>1–3 x 1<br>1–5 x 1<br>1 x 1<br>1–4 x 1 | `C`<br>`$`<br>`l`<br>`q`<br>`z`<br>`k`<br>`h`<br>`v`<br>`W`<br>`a`<br>`O` |
+| With fire, to cook and to forge | 401 `FIREPLACE`<br>402 `OVEN`<br>403 `CAULDRON`<br>404 `CAMPFIRE`<br>405 `FORGE`<br>406 `ANVIL`<br>407 `MILLSTONE`<br>408 `MACHINE` | 1–5 x 1<br>1–3 x 1–3<br>1–2 x 1–2<br>1–3 x 1–3<br>2–4 x 1–4<br>1 x 1<br>1–3 x 1–3<br>1–4 x 1–4 | `F`<br>`E`<br>`p`<br>`*`<br>`H`<br>`J`<br>`M`<br>`m` |
+| Grand things | 501 `ALTAR`<br>502 `STATUE`<br>503 `ORGAN`<br>504 `CRYSTAL`<br>505 `TELESCOPE`<br>506 `PORTAL` | 1–5 x 1–3<br>1–4 x 1–4<br>2–6 x 1–2<br>1–3 x 1–3<br>1–3 x 1–3<br>1–5 x 1 | `A`<br>`I`<br>`R`<br>`D`<br>`>`<br>`n` |
+| With water | 601 `FOUNTAIN`<br>602 `WELL`<br>603 `BATHTUB`<br>604 `PRIVY`<br>605 `TROUGH`<br>606 `BOAT` | 1–4 x 1–4<br>1–3 x 1–3<br>1–2 x 2–3<br>1 x 1<br>1–5 x 1<br>1–3 x 2–8 | `@`<br>`Q`<br>`N`<br>`P`<br>`j`<br>`U` |
+| In caves and dens | 701 `MUSHROOM`<br>702 `PLANT`<br>703 `LOG`<br>704 `NEST`<br>705 `RUBBLE`<br>706 `ORE`<br>707 `HAY`<br>708 `STALAGMITE`<br>709 `WEB` | 1–3 x 1–3<br>1–3 x 1–3<br>1–2 x 2–6<br>1–5 x 1–4<br>1–3 x 1–3<br>1–6 x 1–3<br>1–4 x 1–4<br>1–2 x 1–2<br>1–3 x 1–3 | `!`<br>`?`<br>`[`<br>`e`<br>`,`<br>`<`<br>`;`<br>`i`<br>`&` |
+| To fight and to lock up | 801 `BALLISTA`<br>802 `BARRICADE`<br>803 `TRAINING_DUMMY`<br>804 `CAGE`<br>805 `TORTURE_RACK`<br>806 `CART` | 1–3 x 1–3<br>1–5 x 1<br>1 x 1<br>1–3 x 1–3<br>1–2 x 2–3<br>1–2 x 2–4 | `}`<br>`/`<br>`Y`<br>`X`<br>`Z`<br>`g` |
+| To walk on | 901 `STAIRS`<br>902 `HATCH`<br>903 `RUG`<br>904 `DAIS`<br>905 `BRIDGE`<br>906 `RAILS`<br>907 `MAGIC_CIRCLE` | 2–8 x 1–7<br>1–2 x 1–2<br>1–21 x 1–6<br>1–13 x 1–13<br>1–4 x 1–9<br>2–21 x 1<br>3–9 x 3–9 | `^`<br>`:`<br>`=`<br>`_`<br>`]`<br>`\|`<br>`(` |
 
 ## Room by room
 
