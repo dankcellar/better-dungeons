@@ -231,15 +231,21 @@
         box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.42);
       }
 
-      canvas {
-        display: block;
+      #map {
         margin-top: 0.9rem;
         scroll-margin-top: 2rem;
-        max-width: 100%;
-        height: auto;
+        max-height: 88vh;
+        overflow: auto;
+        /* The height of the map is measured without the border. */
+        box-sizing: content-box;
         border-radius: 10px;
         border: 1px solid var(--border);
         background: #f3f0e5;
+      }
+
+      #map canvas {
+        display: block;
+        margin: 0 auto;
       }
 
       #room-name {
@@ -253,11 +259,16 @@
         color: var(--muted);
       }
 
-      #theme-legend {
+      #theme-legend,
+      #furniture-legend {
         display: flex;
         flex-wrap: wrap;
         gap: 0.35rem 0.9rem;
         margin-top: 0.5rem;
+      }
+
+      #furniture-legend {
+        margin-top: 0.9rem;
       }
 
       #room-list p {
@@ -269,7 +280,14 @@
 
       @media (max-width: 980px) {
         .layout {
-          grid-template-columns: 1fr;
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+
+      @media (max-width: 560px) {
+        #room-name {
+          /* A long name needs two lines. */
+          min-height: 2.8em;
         }
       }
     </style>
@@ -333,6 +351,16 @@
               <input type="text" name="seed" placeholder="Leave blank for a random one" />
             </label>
 
+            <label>
+              Map Zoom
+              <input type="range" name="zoom" min="1" max="6" step="0.25" value="1" />
+            </label>
+
+            <label class="check">
+              <input type="checkbox" name="furniture" checked />
+              Show the furniture
+            </label>
+
             <label class="check">
               <input type="checkbox" name="mainPath" checked />
               Show the main path from A to B
@@ -354,20 +382,26 @@
         <section class="panel canvas-panel">
           <h2>Dungeon View</h2>
           <p id="room-name"></p>
-          <canvas role="img" aria-label="Dungeon map"></canvas>
+          <div id="map"><canvas role="img" aria-label="Dungeon map"></canvas></div>
           <div id="theme-legend" role="group" aria-label="Themes on this map"></div>
+          <div id="furniture-legend" role="group" aria-label="Furniture on this map"></div>
           <div id="room-list"></div>
         </section>
       </section>
     </main>
     <!-- The whole package as betterDungeons, built by npm run build:docs. -->
     <script src="bundle.js"></script>
+    <script src="furniture.js"></script>
     <script>
-      const { createDungeonSteps, THEMES, TILES } = betterDungeons;
+      const { createDungeonSteps, FURNITURE, THEMES, TILES } = betterDungeons;
 
       // Browsers only show a canvas up to a certain number of pixels.
       const MAX_PIXELS = 2 ** 24;
-      const MAX_TILE_SIZE = 16;
+      const MAX_TILE_SIZE = 64;
+      // The same on the page, before the map is zoomed in.
+      const MAX_SHOWN_TILE_SIZE = 32;
+      // Side of a tile in the real world.
+      const FEET = 5;
       const WALL_COLOR = "#2f4f4f";
       const ROOM_COLOR = "#b3d8ee";
       const TILE_COLORS = {
@@ -375,6 +409,7 @@
         [TILES.HALLWAY]: "#5f9a6f",
         [TILES.DOOR]: "#b4460f",
       };
+      const LINE_COLOR = "rgba(30, 42, 36, 0.13)";
       // Color of the rooms per theme.
       const THEME_COLORS = {
         plain: ROOM_COLOR,
@@ -388,10 +423,36 @@
         rogues: "#eba6d0",
       };
       const PATH_COLOR = "#7a1f1f";
+      // How wide and deep the pieces are in the legend that look wrong on a single tile.
+      const LEGEND_SIZES = {
+        "bunk bed": [1, 2],
+        "magic circle": [3, 3],
+        "torture rack": [1, 2],
+        bathtub: [1, 2],
+        bed: [1, 2],
+        bedroll: [1, 2],
+        bench: [2, 1],
+        boat: [1, 2],
+        bookcase: [2, 1],
+        bridge: [2, 2],
+        cart: [1, 2],
+        coffin: [1, 2],
+        counter: [2, 1],
+        fireplace: [2, 1],
+        grave: [1, 2],
+        log: [1, 2],
+        organ: [3, 1],
+        portal: [2, 1],
+        rails: [2, 1],
+        sarcophagus: [1, 2],
+        table: [2, 1],
+        trough: [2, 1],
+      };
 
       const ROOM_NAME_HINT = "Point at a room to see its name.";
 
-      const canvas = document.querySelector("canvas");
+      const map = document.getElementById("map");
+      const canvas = map.querySelector("canvas");
       const context = canvas.getContext("2d");
       const progressBar = document.querySelector("progress");
       const controls = document.getElementById("controls");
@@ -403,10 +464,13 @@
       const tileLegend = document.getElementById("tile-legend");
       const roomNameText = document.getElementById("room-name");
       const themeLegend = document.getElementById("theme-legend");
+      const furnitureLegend = document.getElementById("furniture-legend");
       const roomList = document.getElementById("room-list");
 
       // The finished dungeon on the canvas, or null while one is shown step by step.
       let shownDungeon = null;
+      // Side of a tile on the canvas in pixels.
+      let tileSize = 1;
       // Timer of the next step.
       let timer = 0;
 
@@ -444,19 +508,45 @@
         context.fill();
       };
 
-      /** Draws the grid of a dungeon onto the canvas. */
-      const drawDungeon = (dungeon) => {
+      /**
+       * Draws a dungeon onto the canvas. With the step before it, only what is new is drawn.
+       */
+      const drawDungeon = (dungeon, before) => {
+        const columns = [];
+        context.lineWidth = 0.04;
         dungeon.grid.forEach((row, y) => {
           row.forEach((tile, x) => {
+            if (tile === before?.grid[y][x]) {
+              return;
+            }
             context.fillStyle =
               TILE_COLORS[tile] ?? THEME_COLORS[getRoomAt(dungeon, x, y).theme];
             context.fillRect(x, y, 1, 1);
+            if (tile !== TILES.WALL) {
+              context.strokeStyle = LINE_COLOR;
+              context.strokeRect(x, y, 1, 1);
+            }
             if (tile === TILES.COLUMN) {
-              drawCircle({ x, y }, 0.5, WALL_COLOR);
+              columns.push({ x, y });
             }
           });
         });
+        if (inputs.furniture.checked) {
+          dungeon.rooms
+            .slice(before?.rooms.length ?? 0)
+            .flatMap(({ furniture }) => furniture)
+            .forEach((piece) => drawFurniture(context, piece));
+        }
+        // A column can stand on a rug or in a pool.
+        columns.forEach((column) => {
+          drawCircle(column, 0.45, WALL_COLOR);
+          drawCircle(column, 0.28, "#6d8a87");
+        });
       };
+
+      /** Tells if a tile lies in a room or below a piece of furniture. */
+      const isInside = (tile, { x, y, width, height }) =>
+        tile.x >= x && tile.x < x + width && tile.y >= y && tile.y < y + height;
 
       /** Finds the tiles from the middle of one room to the middle of the next one. */
       const findWay = ({ rooms, hallways }, from, to) => {
@@ -464,8 +554,14 @@
           (other) => other.rooms.includes(from) && other.rooms.includes(to),
         );
         const getKey = ({ x, y }) => `${x},${y}`;
+        const obstacles = [rooms[from], rooms[to]]
+          .flatMap(({ furniture }) => furniture)
+          .filter(({ isSolid }) => isSolid);
         const unvisited = new Set(
-          [rooms[from], hallway, rooms[to]].flatMap(({ tiles }) => tiles).map(getKey),
+          [rooms[from], hallway, rooms[to]]
+            .flatMap(({ tiles }) => tiles)
+            .filter((tile) => !obstacles.some((piece) => isInside(tile, piece)))
+            .map(getKey),
         );
         // The search begins at the end, so every tile knows the next one on the way. The
         // list grows while it is read.
@@ -491,12 +587,33 @@
         return way;
       };
 
+      /**
+       * Joins the ways between some rooms to a single line. They meet in the middle of a room,
+       * but the line leaves out a detour to it.
+       */
+      const joinWays = (ways) => {
+        let line = [];
+        // Where the last way begins in the line.
+        let begin = 0;
+        ways.forEach((way) => {
+          const findInWay = (tile) => way.findIndex(({ x, y }) => x === tile.x && y === tile.y);
+          const crossing = line.slice(begin).find((tile) => findInWay(tile) !== -1);
+          if (crossing !== undefined) {
+            line = line.slice(0, line.indexOf(crossing));
+          }
+          begin = line.length;
+          line.push(...way.slice(crossing === undefined ? 0 : findInWay(crossing)));
+        });
+        return line;
+      };
+
       /** Draws the main path as a line, and marks the start and the end. */
       const drawMainPath = (dungeon) => {
         const { width, mainPath, rooms, start, end, options } = dungeon;
         // A pixel of the screen in tiles. On a small screen the canvas is scaled down, so
         // everything is drawn larger.
         const pixel = width / canvas.clientWidth;
+        context.save();
         context.strokeStyle = PATH_COLOR;
         context.lineWidth = Math.max(0.25, 1.5 * pixel);
         context.lineJoin = "round";
@@ -504,12 +621,10 @@
         context.beginPath();
         // A ring leads back to the start.
         const stops = options.layout === "ring" ? [...mainPath, start] : mainPath;
-        stops.slice(1).forEach((room, i) => {
-          const [first, ...others] = findWay(dungeon, stops[i], room);
-          context.moveTo(first.x + 0.5, first.y + 0.5);
-          others.forEach(({ x, y }) => context.lineTo(x + 0.5, y + 0.5));
-        });
+        const ways = stops.slice(1).map((room, i) => findWay(dungeon, stops[i], room));
+        joinWays(ways).forEach(({ x, y }) => context.lineTo(x + 0.5, y + 0.5));
         context.stroke();
+        context.restore();
 
         const markSize = Math.max(1.5, 12 * pixel);
         const drawMark = (room, text) => {
@@ -527,11 +642,17 @@
         }
       };
 
-      /** Draws the finished dungeon, with the main path if it is wanted. */
-      const drawFinishedDungeon = (dungeon) => {
-        drawDungeon(dungeon);
-        if (inputs.mainPath.checked) {
-          drawMainPath(dungeon);
+      /** Tells if all rooms of a dungeon are there. */
+      const isFinished = ({ rooms, options }) => rooms.length === options.rooms;
+
+      /** Draws all of the shown dungeon again, with the main path once it is finished. */
+      const redraw = () => {
+        if (shownDungeon === null) {
+          return;
+        }
+        drawDungeon(shownDungeon);
+        if (inputs.mainPath.checked && isFinished(shownDungeon)) {
+          drawMainPath(shownDungeon);
         }
       };
 
@@ -558,25 +679,76 @@
         });
       };
 
-      /** Shows the name and theme of the room under the pointer. */
+      /** Shows all types of furniture on the map, and how often there is each of them. */
+      const showFurnitureLegend = ({ rooms }) => {
+        const pieces = rooms.flatMap(({ furniture }) => furniture);
+        FURNITURE.forEach((type) => {
+          const count = pieces.filter((piece) => piece.type === type).length;
+          if (count === 0) {
+            return;
+          }
+          const item = document.createElement("div");
+          item.className = "swatch";
+          const picture = document.createElement("canvas");
+          picture.width = 52;
+          picture.height = 52;
+          picture.style.width = "26px";
+          const pen = picture.getContext("2d");
+          const [width, height] = LEGEND_SIZES[type] ?? [1, 1];
+          const size = Math.max(width, height);
+          pen.scale(picture.width / size, picture.height / size);
+          pen.translate((size - width) / 2, (size - height) / 2);
+          drawFurniture(pen, { type, x: 0, y: 0, width, height, facing: "south" });
+          item.append(picture, `${getThemeLabel(type)} (${count})`);
+          furnitureLegend.append(item);
+        });
+      };
+
+      /** Shows what is under the pointer: the room, its size and a piece of furniture. */
       const showRoomNameAt = ({ clientX, clientY }) => {
-        if (roomNameText.textContent === "") {
+        if (shownDungeon === null || roomNameText.textContent === "") {
           return;
         }
-        const map = canvas.getBoundingClientRect();
-        const x = Math.floor(((clientX - map.left) / map.width) * shownDungeon.width);
-        const y = Math.floor(((clientY - map.top) / map.height) * shownDungeon.height);
+        const area = canvas.getBoundingClientRect();
+        const x = Math.floor(((clientX - area.left) / area.width) * shownDungeon.width);
+        const y = Math.floor(((clientY - area.top) / area.height) * shownDungeon.height);
         const room = getRoomAt(shownDungeon, x, y);
+        if (room === undefined) {
+          roomNameText.textContent = ROOM_NAME_HINT;
+          return;
+        }
+        const { name, theme, width, height, furniture } = room;
+        const piece = furniture.findLast((other) => isInside({ x, y }, other));
         roomNameText.textContent =
-          room === undefined ? ROOM_NAME_HINT : `${room.name} (${getThemeLabel(room.theme)})`;
+          `${name} (${getThemeLabel(theme)}), ${width * FEET} by ${height * FEET} feet` +
+          (piece && inputs.furniture.checked ? `: ${piece.type}` : "");
+      };
+
+      /** Gives the map the size that was chosen. What is in the middle stays there. */
+      const zoomMap = () => {
+        const getMiddle = (start, size, length) => (start + size / 2) / length;
+        const column = getMiddle(map.scrollLeft, map.clientWidth, map.scrollWidth);
+        const row = getMiddle(map.scrollTop, map.clientHeight, map.scrollHeight);
+        // Without zoom, the whole map is in view.
+        const maxHeight = parseFloat(getComputedStyle(map).maxHeight);
+        // The scroll bar of the last zoom takes no space from it.
+        canvas.style.width = 0;
+        const scale = Math.min(
+          map.clientWidth / canvas.width,
+          maxHeight / canvas.height,
+          MAX_SHOWN_TILE_SIZE / tileSize,
+        );
+        canvas.style.width = `${canvas.width * scale * inputs.zoom.valueAsNumber}px`;
+        map.scrollLeft = column * map.scrollWidth - map.clientWidth / 2;
+        map.scrollTop = row * map.scrollHeight - map.clientHeight / 2;
       };
 
       /** Scrolls to the map when most of it is off-screen, as on a phone. */
       const showCanvas = () => {
-        const { top, bottom, height } = canvas.getBoundingClientRect();
+        const { top, bottom, height } = map.getBoundingClientRect();
         const visible = Math.min(bottom, window.innerHeight) - Math.max(top, 0);
         if (visible < height / 2) {
-          canvas.scrollIntoView({ block: height <= window.innerHeight ? "end" : "start" });
+          map.scrollIntoView({ block: height <= window.innerHeight ? "end" : "start" });
         }
       };
 
@@ -589,23 +761,24 @@
       };
 
       /** Shows a step of a dungeon, and the next ones until all rooms are there. */
-      const showStep = (dungeon, steps) => {
+      const showStep = (dungeon, steps, before) => {
         const { rooms, options } = dungeon;
         const count = rooms.length;
+        shownDungeon = dungeon;
         progressBar.value = count;
-        if (count < options.rooms) {
+        if (!isFinished(dungeon)) {
           const { name } = rooms[count - 1];
           stepText.textContent = `Room ${count}/${options.rooms}${name ? `: ${name}` : ""}`;
-          drawDungeon(dungeon);
+          drawDungeon(dungeon, before);
           const delay = 500 - inputs.speed.valueAsNumber * 5;
-          timer = setTimeout(() => showStep(steps.next().value, steps), delay);
+          timer = setTimeout(() => showStep(steps.next().value, steps, dungeon), delay);
           return;
         }
-        shownDungeon = dungeon;
         stepText.textContent = "";
-        drawFinishedDungeon(dungeon);
+        redraw();
         if (options.theme !== "plain") {
           showRoomNames(dungeon);
+          showFurnitureLegend(dungeon);
         }
       };
 
@@ -616,9 +789,11 @@
       const generate = () => {
         clearTimeout(timer);
         shownDungeon = null;
-        [stepText, codeText, roomNameText, themeLegend, roomList].forEach((element) => {
-          element.textContent = "";
-        });
+        [stepText, codeText, roomNameText, themeLegend, furnitureLegend, roomList].forEach(
+          (element) => {
+            element.textContent = "";
+          },
+        );
         roomSwatch.style.display = "";
         progressBar.value = 0;
         try {
@@ -636,14 +811,15 @@
           const time = Math.round(performance.now() - startedAt);
           const { width, height, options } = dungeon;
           const roomCount = `${options.rooms} ${options.rooms === 1 ? "room" : "rooms"}`;
-          statusText.textContent = `${roomCount} on ${width} by ${height} tiles, generated in ${time} ms.`;
+          statusText.textContent = `${roomCount} on ${width} by ${height} squares of ${FEET} feet, generated in ${time} ms.`;
           codeText.textContent = getCode(options);
           const largestTileSize = Math.floor(Math.sqrt(MAX_PIXELS / (width * height)));
-          const tileSize = Math.max(1, Math.min(MAX_TILE_SIZE, largestTileSize));
+          tileSize = Math.max(1, Math.min(MAX_TILE_SIZE, largestTileSize));
           canvas.width = width * tileSize;
           canvas.height = height * tileSize;
           // From here on, everything is drawn in tiles instead of pixels.
           context.scale(tileSize, tileSize);
+          zoomMap();
           progressBar.max = options.rooms;
           showStep(dungeon, steps);
           return true;
@@ -658,11 +834,15 @@
         inputs.theme.add(new Option(getThemeLabel(theme), theme));
       });
 
-      inputs.mainPath.addEventListener("change", () => {
-        if (shownDungeon !== null) {
-          drawFinishedDungeon(shownDungeon);
-        }
-      });
+      inputs.furniture.addEventListener("change", redraw);
+      inputs.mainPath.addEventListener("change", redraw);
+      // The main path is as wide on the screen as before.
+      const resize = () => {
+        zoomMap();
+        redraw();
+      };
+      inputs.zoom.addEventListener("input", resize);
+      window.addEventListener("resize", resize);
       canvas.addEventListener("pointermove", showRoomNameAt);
       canvas.addEventListener("pointerdown", showRoomNameAt);
 

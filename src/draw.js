@@ -1,16 +1,17 @@
 /** @import { Dungeon, Point, Tile } from "../index.js" */
 /** @import { Plan, PlannedHallway, PlannedRoom } from "./types.js" */
-import { expand, getDistance, getFront, getTiles } from "./rectangles.js";
+import { getFurniture } from "./furniture.js";
+import { expand, getDistance, getFront, getTiles, isWithin } from "./rectangles.js";
 import { TILES } from "./tiles.js";
 
 // Doors of two rooms at the same hallway look like an airlock when they are closer than
 // this.
 const MIN_DOOR_DISTANCE = 10;
 
+// All other symbols are floor, with or without furniture on it.
 /** @type {Record<string, Tile>} */
 const SYMBOL_TILES = {
   "#": TILES.WALL,
-  ".": TILES.ROOM,
   "+": TILES.DOOR,
   o: TILES.COLUMN,
 };
@@ -22,7 +23,7 @@ const SYMBOL_TILES = {
  * @returns {Tile}
  */
 const getDrawnTile = ({ drawing, floor }, { x, y }) =>
-  SYMBOL_TILES[drawing.rows[y - floor.y + 1][x - floor.x + 1]];
+  SYMBOL_TILES[drawing.rows[y - floor.y + 1][x - floor.x + 1]] ?? TILES.ROOM;
 
 /**
  * Finds the openings at the ends of a hallway, and chooses which of them have a door. It
@@ -99,11 +100,21 @@ const drawDungeon = (plan, count = plan.rooms.length) => {
       return tile === TILES.ROOM || tile === TILES.DOOR ? [{ x, y }] : [];
     });
     const { x, y } = toGrid(floor);
-    const center = getClosest(
-      tiles.filter((tile) => grid[tile.y][tile.x] === TILES.ROOM),
-      { x: x + (floor.width - 1) / 2, y: y + (floor.height - 1) / 2 },
-    );
-    return { name, theme, kind, ...floor, x, y, center: { ...center }, tiles };
+    const furniture = getFurniture(drawing).map((piece) => ({
+      ...piece,
+      x: x + piece.x,
+      y: y + piece.y,
+    }));
+    const isFree = (/** @type {Point} */ tile) =>
+      grid[tile.y][tile.x] === TILES.ROOM &&
+      !furniture.some(
+        (piece) => piece.isSolid && isWithin({ ...tile, width: 1, height: 1 }, piece),
+      );
+    const center = getClosest(tiles.filter(isFree), {
+      x: x + (floor.width - 1) / 2,
+      y: y + (floor.height - 1) / 2,
+    });
+    return { name, theme, kind, ...floor, x, y, center: { ...center }, tiles, furniture };
   });
 
   const hallways = plan.hallways

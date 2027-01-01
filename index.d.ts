@@ -77,11 +77,111 @@ export interface Room extends Rectangle {
   theme: Theme | "plain";
   /** What a pre-made room is for, for example `kitchen`, or null. */
   kind: string | null;
-  /** The tile closest to the middle that is not a wall, a column or a door. */
+  /** The free tile closest to the middle. Nothing on it is in the way. */
   center: Point;
-  /** All tiles that you can walk on, including the doors. */
+  /** All tiles of the floor, including the doors. Furniture stands on some of them. */
   tiles: Point[];
+  /**
+   * Everything that stands or lies on the floor, from the bottom to the top. Flat pieces,
+   * pools, lava and pits can go on below other pieces and below columns.
+   */
+  furniture: Furniture[];
 }
+
+/** What stands or lies on the floor of a room. */
+export type FurnitureType =
+  | "chair"
+  | "stool"
+  | "bench"
+  | "throne"
+  | "table"
+  | "desk"
+  | "counter"
+  | "workbench"
+  | "alchemy table"
+  | "lectern"
+  | "bed"
+  | "bunk bed"
+  | "bedroll"
+  | "coffin"
+  | "sarcophagus"
+  | "grave"
+  | "urn"
+  | "bones"
+  | "chest"
+  | "gold"
+  | "barrel"
+  | "crate"
+  | "sack"
+  | "bookcase"
+  | "shelf"
+  | "cabinet"
+  | "weapon rack"
+  | "armor"
+  | "mirror"
+  | "fireplace"
+  | "oven"
+  | "cauldron"
+  | "campfire"
+  | "forge"
+  | "anvil"
+  | "millstone"
+  | "machine"
+  | "altar"
+  | "statue"
+  | "organ"
+  | "crystal"
+  | "telescope"
+  | "portal"
+  | "fountain"
+  | "well"
+  | "pool"
+  | "bathtub"
+  | "privy"
+  | "trough"
+  | "boat"
+  | "mushroom"
+  | "plant"
+  | "log"
+  | "nest"
+  | "rubble"
+  | "ore"
+  | "hay"
+  | "stalagmite"
+  | "web"
+  | "lava"
+  | "pit"
+  | "ballista"
+  | "barricade"
+  | "training dummy"
+  | "cage"
+  | "torture rack"
+  | "cart"
+  | "stairs"
+  | "hatch"
+  | "rug"
+  | "dais"
+  | "bridge"
+  | "rails"
+  | "magic circle";
+
+/** The sides of the map. */
+export type Facing = "north" | "east" | "south" | "west";
+
+/** A piece of furniture. Its rectangle is a part of the floor of its room. */
+export interface Furniture extends Rectangle {
+  type: FurnitureType;
+  /**
+   * Where its front is, for example the foot of a bed or the seat of a throne. To show it
+   * with a picture, draw the picture with the front at the bottom, and turn it.
+   */
+  facing: Facing;
+  /** Whether it is in the way. You can walk on rugs, stairs and other flat things. */
+  isSolid: boolean;
+}
+
+/** All types of furniture. */
+export declare const FURNITURE: readonly FurnitureType[];
 
 /** A hallway, or a doorway between two rooms that share a wall. */
 export interface Hallway {

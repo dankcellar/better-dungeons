@@ -1,6 +1,6 @@
 # better-dungeons
 
-Better dungeons creates dungeons for games. You tell it how many rooms you want and how large they can be, and it builds a map around them: themed rooms with walls, doors and columns of their own, hallways that lead from entrance to entrance, and a way from a start to an end. The same options and seed always give the same dungeon, in every browser and version of Node.js.
+Better dungeons creates dungeons for games. You tell it how many rooms you want and how large they can be, and it builds a map around them: themed and furnished rooms with walls, doors and columns of their own, hallways that lead from entrance to entrance, and a way from a start to an end. The same options and seed always give the same dungeon, in every browser and version of Node.js.
 
 Check out the [better-dungeons interactive demo](https://dankcellar.github.io/better-dungeons/)
 
@@ -56,7 +56,7 @@ A dungeon with 20 rooms takes a few hundredths of a second, and one with 1,000 r
 
 ### Themes
 
-There are over 1,200 pre-made rooms in 8 themes: `castle`, `garrison`, `crypt`, `temple`, `arcane`, `depths`, `wilds` and `rogues`. Each room is the floor plan of a real place, such as a throne room, a cell block, a cloister or a mine. Three quarters of the rooms are exact mirror images of themselves, such as throne rooms, chapels and tombs. Most of the others are irregular on purpose, such as caves, back alleys and quarters that grew over time.
+There are over 1,200 pre-made rooms in 8 themes: `castle`, `garrison`, `crypt`, `temple`, `arcane`, `depths`, `wilds` and `rogues`. Each room is the floor plan of a real place, such as a throne room, a cell block, a cloister or a mine. In three quarters of the rooms, the walls, doors and columns are exactly symmetrical, such as in throne rooms, chapels and tombs. The others are irregular on purpose, such as caves and back alleys, or have side rooms where they are useful, such as the pantry of a kitchen.
 
 - `mixed` divides the map into areas, and each one has its own theme. 20 rooms have about two areas, larger maps have more, and very small ones have only one. The themes change in steps that make sense, for example from the wilds to a crypt to a temple.
 - The name of a theme gives every room that theme.
@@ -101,10 +101,45 @@ A dungeon is plain data, so you can save it as JSON or send it to a worker.
 | `theme` | Theme of the room |
 | `kind` | What a pre-made room is for, such as `"kitchen"`, `"guard"` or `"tomb"`. See [all kinds](#kinds) |
 | `x`, `y`, `width`, `height` | The floor without the outer wall |
-| `center` | The room tile closest to the middle, for example to put a player or a monster on |
-| `tiles` | All tiles that you can walk on, with the doors |
+| `center` | The free room tile closest to the middle, for example to put a player or a monster on |
+| `tiles` | All tiles of the floor, with the doors. Furniture stands on some of them |
+| `furniture` | Everything that stands or lies on the floor. See [furniture](#furniture) |
 
-Plain rooms have the name and kind `null`.
+Plain rooms have the name and kind `null`, and no furniture.
+
+### Furniture
+
+Every pre-made room is furnished for what it is: a mess hall has long tables and benches, a throne room a throne on a dais with a carpet, and a dragon's lair a nest in a heap of gold. One tile is a square of 5 by 5 feet, as in Dungeons & Dragons, and every piece fills whole tiles.
+
+| Property | Value |
+| --- | --- |
+| `type` | What it is, such as `"table"`. `FURNITURE`, which you can import from the package, lists all types |
+| `x`, `y`, `width`, `height` | The tiles that it stands on |
+| `facing` | Where its front is: `"north"`, `"east"`, `"south"` or `"west"`. A bed has its foot there, and a chair its seat |
+| `isSolid` | Whether it is in the way. Rugs, stairs, bridges and other flat things are not. Pools, lava and pits are |
+
+The pieces are listed from the bottom to the top, so a rug comes before the table on it. Rugs and other flat pieces go on below furniture and columns, and a pool goes on below a boat. To show them with pictures, draw every picture with its front at the bottom, and turn it to the side that `facing` says. Furniture does not change the `grid`, so leave it out if you do not need it. [docs/furniture.js](docs/furniture.js) has the pictures of the demo.
+
+```js
+// Find all treasure chests.
+const chests = dungeon.rooms.flatMap(({ furniture }) =>
+  furniture.filter(({ type }) => type === "chest"),
+);
+```
+
+These are all types, with the sizes that the rooms use: how many tiles a piece is wide, seen from its front, and how many it is deep. The symbols are for [adding a room](#adding-a-room).
+
+| Furniture | Symbols |
+| --- | --- |
+| To sit and work at | `c` chair (1 x 1)<br>`s` stool (1 x 1)<br>`b` bench (1–7 x 1)<br>`T` throne (1–3 x 1–2)<br>`t` table (1–12 x 1–4)<br>`d` desk (1–3 x 1)<br>`-` counter (1–9 x 1)<br>`w` workbench (1–5 x 1)<br>`y` alchemy table (1–4 x 1)<br>`L` lectern (1 x 1) |
+| Beds and graves | `B` bed (1–2 x 2)<br>`K` bunk bed (1 x 2)<br>`r` bedroll (1 x 2)<br>`f` coffin (1 x 2)<br>`S` sarcophagus (1–2 x 2–4)<br>`G` grave (1 x 2)<br>`u` urn (1 x 1)<br>`x` bones (1–3 x 1–3) |
+| To keep things in | `C` chest (1–2 x 1)<br>`$` gold (1–6 x 1–3)<br>`l` barrel (1 x 1)<br>`q` crate (1 x 1)<br>`z` sack (1 x 1)<br>`k` bookcase (1–8 x 1)<br>`h` shelf (1–9 x 1)<br>`v` cabinet (1–3 x 1)<br>`W` weapon rack (1–5 x 1)<br>`a` armor (1 x 1)<br>`O` mirror (1–4 x 1) |
+| With fire, to cook and to forge | `F` fireplace (1–5 x 1)<br>`E` oven (1–3 x 1–3)<br>`p` cauldron (1–2 x 1–2)<br>`*` campfire (1–3 x 1–3)<br>`H` forge (2–4 x 1–4)<br>`J` anvil (1 x 1)<br>`M` millstone (1–3 x 1–3)<br>`m` machine (1–4 x 1–4) |
+| Grand things | `A` altar (1–5 x 1–3)<br>`I` statue (1–4 x 1–4)<br>`R` organ (2–6 x 1–2)<br>`D` crystal (1–3 x 1–3)<br>`>` telescope (1–3 x 1–3)<br>`n` portal (1–5 x 1) |
+| With water | `@` fountain (1–4 x 1–4)<br>`Q` well (1–3 x 1–3)<br>`~` pool (1–21 x 1–5)<br>`N` bathtub (1–2 x 2–3)<br>`P` privy (1 x 1)<br>`j` trough (1–5 x 1)<br>`U` boat (1–3 x 2–8) |
+| In caves and dens | `!` mushroom (1–3 x 1–3)<br>`?` plant (1–3 x 1–3)<br>`[` log (1–2 x 2–6)<br>`e` nest (1–5 x 1–4)<br>`,` rubble (1–3 x 1–3)<br>`<` ore (1–6 x 1–3)<br>`;` hay (1–4 x 1–4)<br>`i` stalagmite (1–2 x 1–2)<br>`&` web (1–3 x 1–3)<br>`%` lava (1–15 x 1–3)<br>`V` pit (1–11 x 1–7) |
+| To fight and to lock up | `}` ballista (1–3 x 1–3)<br>`/` barricade (1–5 x 1)<br>`Y` training dummy (1 x 1)<br>`X` cage (1–3 x 1–3)<br>`Z` torture rack (1–2 x 2–3)<br>`g` cart (1–2 x 2–4) |
+| To walk on | `^` stairs (2–8 x 1–7)<br>`:` hatch (1–2 x 1–2)<br>`=` rug (1–21 x 1–6)<br>`_` dais (1–13 x 1–13)<br>`]` bridge (1–4 x 1–9)<br>`\|` rails (2–21 x 1)<br>`(` magic circle (3–9 x 3–9) |
 
 ## Room by room
 
@@ -121,6 +156,7 @@ for (const dungeon of createDungeonSteps({ rooms: 12, seed: "my seed" })) {
 ## What you can rely on
 
 - You can walk from every room to every other room, and nothing is only connected at a corner.
+- Furniture is never in the way of a door or an opening, and you can walk to every free tile without climbing over it.
 - A hallway leads from entrance to entrance. It is 2 or 3 tiles wide, lies in the middle of an entrance where possible, and has at most two corners. Only the opening in the wall of a room can be a single tile wide.
 - Hallways never cross each other or a room. A room beside the main path can open to the side of a hallway, or share a wall and a doorway with a room that it belongs to, such as a treasure vault behind a throne room.
 - The first room is at the edge of the map. It is a gate, a pier or the mouth of a cave, and the final room is a place such as a throne room or a dragon's lair. If the theme has none that fits in the sizes that you chose, another room takes its place. A single room is a final room.
@@ -143,29 +179,32 @@ The rooms are drawn as text in the [src/rooms](src/rooms) folder, one file per t
 
 ```js
 "Banquet Hall": `
-  #####..################
-  #...#..#...........####
-  #...+..+..o..o..o....##
-  #####..+..............#
-  .......#..............#
-  .......#..............#
-  #####..+..............#
-  #...+..+..o..o..o....##
-  #...#..#...........####
-  #####..################
+  ##...##################
+  #....vvv.FFFFF.vvv#hEE#
+  #.................#.EE#
+  #....cccccccccccc.-...#
+  ....ctttttttttttt.-.w.#
+  ....ctttttttttttt.-.w.#
+  #....cccccccccccc.#...#
+  #.................+...#
+  #....bbb.ll@ll.bbb#qlz#
+  ##...##################
 `,
 ```
 
-- `.` is floor, `#` is solid, `+` is a door and `o` is a column. The outermost tiles are the outer wall, and an opening of 1 to 3 tiles in it is an entrance, with or without a door.
+- `.` is floor, `#` is solid, `+` is a door and `o` is a column. All other symbols are [furniture](#furniture) that stands on the floor. The outermost tiles are the outer wall, and an opening of 1 to 3 tiles in it is an entrance, with or without a door.
 - Every room needs at least one entrance. An entrance is either all door or all floor, with floor right behind each of its tiles.
 - The floor inside the outer wall has to be 5x5, 5x8, 8x8, 5x13, 8x13, 5x21, 13x13, 8x21 or 13x21 tiles. One direction is enough.
 - All floor has to be connected, and two open tiles must not touch only at a corner.
-- A column needs floor on all four sides. A wall has to be attached to the outer wall or enclose a room of its own. Use columns or piers of at least 2x2 tiles for everything that stands free.
-- Decide what the room is for and where its main object would stand, such as a bed, an altar or a chest, and draw the walls around that. The object should be in sight from the entrance.
-- Every inner wall needs a reason, such as a niche for a coffin, a pier between two beds or a cell with a door. No part of the floor should be a slit 1 tile wide, and a space behind a door needs at least 2x2 tiles.
+- A column needs floor on all four sides. A wall has to be attached to the outer wall, continue a counter, or enclose a room of its own. Everything else that stands free is a column or furniture.
+- Decide what the room is for and where its main object stands, such as a bed, an altar or a chest, and draw the rest around that. The object should be in sight from the entrance.
+- Use walls inside a room only to separate things, such as a cell with a door, a pantry or the stalls of a stable. A calm shape with good furniture is better than notches and niches. No part of the floor should be a slit 1 tile wide, and a space behind a door needs at least 2x2 tiles.
 - A room with one entrance is for the end of a hallway. Every theme needs some in all sizes up to 5x21, with the entrance on a short side and on a long side, and of a kind other than `gate`, `guard`, `link`, `hall` and `dining`.
-- Make a room either an exact mirror image of itself, with its entrances, doors and columns, or clearly irregular. A room that is only almost symmetrical looks like a mistake.
-- Leave out furniture and other objects, and check that the plan still makes sense when it is turned and mirrored. An entrance that nothing leads to stays a wall, so the plan has to make sense without it.
+- Put the entrances of `guard`, `link`, `hall` and `dining` rooms where other rooms of the theme and size have one, best in the middle of a side. Then a better room can take the place of one that ends up at a dead end.
+- A room is either exactly symmetrical, with its walls, entrances, doors and columns, or clearly irregular, or a calm rectangle with side rooms. One that is only almost symmetrical looks like a mistake. The furniture can be symmetrical in a grand room, and less tidy where people live.
+- Touching tiles with the same symbol are one piece of furniture when they form a rectangle, so leave a gap between two beds. Any other shape, such as a pond or a heap of gold, becomes several pieces. Only chairs, barrels and other pieces that are always a single tile can stand side by side. The corners of a rug, a dais or another flat piece have to be visible, and the rest of it can be below other pieces.
+- No furniture stands right in front of a door or an entrance, and all free floor is connected. The generator finds out by itself which way a piece faces: its back is at a wall, and a chair faces the table next to it.
+- Check that the plan still makes sense when it is turned and mirrored. An entrance that nothing leads to stays a wall, so the plan has to make sense without it.
 - A ring leads through its final room, so every theme needs some rooms of the kind `final` with entrances on two sides, best in each size that has final rooms.
 - Any new drawing changes the maps of existing seeds.
 
@@ -200,5 +239,4 @@ There are no test files. `npm test` checks the types, prints a dungeon and build
 
 ## TODO
 
-- Add treasure to rooms
-- Add objects such as tables to pre-made rooms
+- Add lights, such as torches, candles and chandeliers, to the rooms

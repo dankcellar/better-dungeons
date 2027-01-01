@@ -27,6 +27,10 @@ const MAX_DRAWINGS = 8;
 const TARGET_POINTS = -5;
 const HALLWAY_POINTS = -2;
 
+// How much every tile counts that the entrance of a dead end moves by, when another room
+// takes its place.
+const SHIFT_POINTS = -10;
+
 // The highest cost of a hallway that closes a loop. It can lead around the room, so the
 // longest side of the room comes on top. A ring is closed at any cost.
 const MAX_LOOP_COST = 30;
@@ -59,12 +63,13 @@ const MAX_FAILURES = 1000;
 const FAR = 1e6;
 
 /**
- * Creates a test for entrances that can take the place of another one, because they have
- * the same middle and are not wider.
+ * Tells if an entrance can take the place of another one at a doorway, because it has the
+ * same middle and is not wider.
+ * @param {Entrance} entrance
  * @param {Entrance} other
- * @returns {(entrance: Entrance) => boolean}
+ * @returns {boolean}
  */
-const isSameSpot = (other) => (entrance) =>
+const isSameSpot = (entrance, other) =>
   getDistance(getMiddle(entrance), getMiddle(other)) === 0 &&
   Math.max(entrance.width, entrance.height) <= Math.max(other.width, other.height);
 
@@ -314,40 +319,67 @@ class Planner {
   /**
    * Goes through the rooms beside the main path with several entrances that nothing leads
    * on from. The drawing that suits a dead end best takes their place. It has the same size
-   * and theme, and an entrance at the same spot.
+   * and theme, and an entrance that the same hallway leads to.
    */
   finishDeadEnds() {
     this.rooms.slice(this.steps.length).forEach((room, i) => {
       const index = this.steps.length + i;
       const { drawing, floor, pathIndex, entrances } = room;
-      const { width, height } = floor;
       const ways = this.hallways.filter(({ openings }) =>
         openings.some((opening) => opening.room === index),
       );
       if (ways.length > 1 || entrances.length === 1) {
         return;
       }
-      const [{ openings }] = ways;
+      const [{ openings, parts }] = ways;
       const own = openings.findIndex((opening) => opening.room === index);
-      const isWayIn = isSameSpot(drawing.entrances[entrances.indexOf(openings[own])]);
-      const size = { short: Math.min(width, height), long: Math.max(width, height) };
-      const listed = this.listDrawings(size)
+      const isWayIn = (/** @type {PlannedEntrance} */ entrance) =>
+        parts.length === 0
+          ? isSameSpot(entrance, openings[own])
+          : parts.some((part) => isWithin(getFront(entrance, 1), part));
+      const getShift = (/** @type {PlannedEntrance} */ entrance) =>
+        getDistance(getMiddle(entrance), getMiddle(openings[own]));
+
+      // Every room that fits, turned so that its entrance is closest to the one before.
+      /** @type {Map<string | null, {drawing: Drawing, wayIn: number, shift: number}>} */
+      const fitting = new Map();
+      const size = {
+        short: Math.min(floor.width, floor.height),
+        long: Math.max(floor.width, floor.height),
+      };
+      this.listDrawings(size)
         .filter(({ theme, kind }) => theme === drawing.theme && kind !== "gate" && kind !== "final")
         .flatMap(getTurned)
-        .filter((turned) => turned.width === width && turned.entrances.some(isWayIn));
-      if (listed.length === 0) {
+        .filter(({ width }) => width === floor.width)
+        .forEach((turned) => {
+          this.createRoom(turned, floor, pathIndex, index).entrances.forEach((entrance, wayIn) => {
+            const shift = getShift(entrance);
+            if (isWayIn(entrance) && shift < (fitting.get(turned.name)?.shift ?? FAR)) {
+              fitting.set(turned.name, { drawing: turned, wayIn, shift });
+            }
+          });
+        });
+      if (fitting.size === 0) {
         return;
       }
       this.forgetRoom(room);
-      const [{ drawing: best }] = this.rateDrawings(listed, {
-        role: "side",
-        theme: drawing.theme,
-        wayCount: 1,
-        target: getMiddle(floor),
-        neighbor: this.rooms[openings[own === 0 ? 1 : 0].room],
-      });
-      this.rooms[index] = this.createRoom(best, floor, pathIndex, index);
-      openings[own] = this.rooms[index].entrances[best.entrances.findIndex(isWayIn)];
+      const [best] = this.rateDrawings(
+        [...fitting.values()].map((other) => other.drawing),
+        {
+          role: "side",
+          theme: drawing.theme,
+          wayCount: 1,
+          target: getMiddle(floor),
+          neighbor: this.rooms[openings[own === 0 ? 1 : 0].room],
+        },
+      )
+        .flatMap(({ drawing: { name }, points }) => {
+          const other = fitting.get(name);
+          return other ? [{ ...other, points: points + SHIFT_POINTS * other.shift }] : [];
+        })
+        .sort((a, b) => b.points - a.points);
+      this.rooms[index] = this.createRoom(best.drawing, floor, pathIndex, index);
+      openings[own] = this.rooms[index].entrances[best.wayIn];
       this.countRoom(this.rooms[index]);
     });
   }
