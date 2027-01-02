@@ -57,7 +57,7 @@ A dungeon with 20 rooms takes a few hundredths of a second, and one with 1,000 r
 
 ### Themes
 
-There are over 1,200 pre-made rooms in 8 themes: `castle`, `garrison`, `crypt`, `temple`, `arcane`, `depths`, `wilds` and `rogues`. Each room is the floor plan of a real place, such as a throne room, a cell block, a cloister or a mine. In three quarters of the rooms, the walls, doors and columns are exactly symmetrical, such as in throne rooms, chapels and tombs. The others are irregular on purpose, such as caves and back alleys, or have side rooms where they are useful, such as the pantry of a kitchen.
+There are over 1,200 pre-made rooms in 8 themes: `castle`, `garrison`, `crypt`, `temple`, `arcane`, `depths`, `wilds` and `rogues`. Each room is the floor plan of a real place, such as a throne room, a cell block, a cloister or a mine. Three quarters of the rooms are exactly symmetrical, with everything in them, such as throne rooms, chapels and tombs. The others are irregular on purpose, such as caves, back alleys and homes with rooms of different sizes.
 
 - `mixed` divides the map into areas, and each one has its own theme. 20 rooms have about two areas, larger maps have more, and very small ones have only one. The themes change in steps that make sense, for example from the wilds to a crypt to a temple.
 - The name of a theme gives every room that theme.
@@ -170,15 +170,15 @@ These are all types of furniture, with the sizes that the rooms use: how many ti
 | Furniture | Values | Sizes | Symbols |
 | --- | --- | --- | --- |
 | Instead of the floor | 6 `POOL`<br>7 `LAVA`<br>8 `PIT` | 1–21 x 1–5<br>1–15 x 1–3<br>1–11 x 1–7 | `~`<br>`%`<br>`V` |
-| To sit and work at | 101 `CHAIR`<br>102 `STOOL`<br>103 `BENCH`<br>104 `THRONE`<br>105 `TABLE`<br>106 `DESK`<br>107 `COUNTER`<br>108 `WORKBENCH`<br>109 `ALCHEMY_TABLE`<br>110 `LECTERN` | 1 x 1<br>1 x 1<br>1–7 x 1<br>1–3 x 1–2<br>1–12 x 1–4<br>1–3 x 1<br>1–9 x 1<br>1–5 x 1<br>1–4 x 1<br>1 x 1 | `c`<br>`s`<br>`b`<br>`T`<br>`t`<br>`d`<br>`-`<br>`w`<br>`y`<br>`L` |
+| To sit and work at | 101 `CHAIR`<br>102 `STOOL`<br>103 `BENCH`<br>104 `THRONE`<br>105 `TABLE`<br>106 `DESK`<br>107 `COUNTER`<br>108 `WORKBENCH`<br>109 `ALCHEMY_TABLE`<br>110 `LECTERN` | 1 x 1<br>1 x 1<br>1–7 x 1<br>1–3 x 1–2<br>1–11 x 1–4<br>1–3 x 1<br>1–9 x 1<br>1–5 x 1<br>1–4 x 1<br>1 x 1 | `c`<br>`s`<br>`b`<br>`T`<br>`t`<br>`d`<br>`-`<br>`w`<br>`y`<br>`L` |
 | Beds and graves | 201 `BED`<br>202 `BUNK_BED`<br>203 `BEDROLL`<br>204 `COFFIN`<br>205 `SARCOPHAGUS`<br>206 `GRAVE`<br>207 `URN`<br>208 `BONES` | 1–2 x 2<br>1 x 2<br>1 x 2<br>1 x 2<br>1–2 x 2–4<br>1 x 2<br>1 x 1<br>1–3 x 1–3 | `B`<br>`K`<br>`r`<br>`f`<br>`S`<br>`G`<br>`u`<br>`x` |
 | To keep things in | 301 `CHEST`<br>302 `GOLD`<br>303 `BARREL`<br>304 `CRATE`<br>305 `SACK`<br>306 `BOOKCASE`<br>307 `SHELF`<br>308 `CABINET`<br>309 `WEAPON_RACK`<br>310 `ARMOR`<br>311 `MIRROR` | 1–2 x 1<br>1–6 x 1–3<br>1 x 1<br>1 x 1<br>1 x 1<br>1–8 x 1<br>1–9 x 1<br>1–3 x 1<br>1–5 x 1<br>1 x 1<br>1–4 x 1 | `C`<br>`$`<br>`l`<br>`q`<br>`z`<br>`k`<br>`h`<br>`v`<br>`W`<br>`a`<br>`O` |
 | With fire, to cook and to forge | 401 `FIREPLACE`<br>402 `OVEN`<br>403 `CAULDRON`<br>404 `CAMPFIRE`<br>405 `FORGE`<br>406 `ANVIL`<br>407 `MILLSTONE`<br>408 `MACHINE` | 1–5 x 1<br>1–3 x 1–3<br>1–2 x 1–2<br>1–3 x 1–3<br>2–4 x 1–4<br>1 x 1<br>1–3 x 1–3<br>1–4 x 1–4 | `F`<br>`E`<br>`p`<br>`*`<br>`H`<br>`J`<br>`M`<br>`m` |
-| Grand things | 501 `ALTAR`<br>502 `STATUE`<br>503 `ORGAN`<br>504 `CRYSTAL`<br>505 `TELESCOPE`<br>506 `PORTAL` | 1–5 x 1–3<br>1–4 x 1–4<br>2–6 x 1–2<br>1–3 x 1–3<br>1–3 x 1–3<br>1–5 x 1 | `A`<br>`I`<br>`R`<br>`D`<br>`>`<br>`n` |
+| Grand things | 501 `ALTAR`<br>502 `STATUE`<br>503 `ORGAN`<br>504 `CRYSTAL`<br>505 `TELESCOPE`<br>506 `PORTAL` | 1–5 x 1–3<br>1–4 x 1–4<br>3–6 x 1–2<br>1–3 x 1–3<br>1–3 x 1–3<br>1–5 x 1 | `A`<br>`I`<br>`R`<br>`D`<br>`>`<br>`n` |
 | With water | 601 `FOUNTAIN`<br>602 `WELL`<br>603 `BATHTUB`<br>604 `PRIVY`<br>605 `TROUGH`<br>606 `BOAT` | 1–4 x 1–4<br>1–3 x 1–3<br>1–2 x 2–3<br>1 x 1<br>1–5 x 1<br>1–3 x 2–8 | `@`<br>`Q`<br>`N`<br>`P`<br>`j`<br>`U` |
 | In caves and dens | 701 `MUSHROOM`<br>702 `PLANT`<br>703 `LOG`<br>704 `NEST`<br>705 `RUBBLE`<br>706 `ORE`<br>707 `HAY`<br>708 `STALAGMITE`<br>709 `WEB` | 1–3 x 1–3<br>1–3 x 1–3<br>1–2 x 2–6<br>1–5 x 1–4<br>1–3 x 1–3<br>1–6 x 1–3<br>1–4 x 1–4<br>1–2 x 1–2<br>1–3 x 1–3 | `!`<br>`?`<br>`[`<br>`e`<br>`,`<br>`<`<br>`;`<br>`i`<br>`&` |
 | To fight and to lock up | 801 `BALLISTA`<br>802 `BARRICADE`<br>803 `TRAINING_DUMMY`<br>804 `CAGE`<br>805 `TORTURE_RACK`<br>806 `CART` | 1–3 x 1–3<br>1–5 x 1<br>1 x 1<br>1–3 x 1–3<br>1–2 x 2–3<br>1–2 x 2–4 | `}`<br>`/`<br>`Y`<br>`X`<br>`Z`<br>`g` |
-| To walk on | 901 `STAIRS`<br>902 `HATCH`<br>903 `RUG`<br>904 `DAIS`<br>905 `BRIDGE`<br>906 `RAILS`<br>907 `MAGIC_CIRCLE` | 2–8 x 1–7<br>1–2 x 1–2<br>1–21 x 1–6<br>1–13 x 1–13<br>1–4 x 1–9<br>2–21 x 1<br>3–9 x 3–9 | `^`<br>`:`<br>`=`<br>`_`<br>`]`<br>`\|`<br>`(` |
+| To walk on | 901 `STAIRS`<br>902 `HATCH`<br>903 `RUG`<br>904 `DAIS`<br>905 `BRIDGE`<br>906 `RAILS`<br>907 `MAGIC_CIRCLE` | 2–8 x 1–6<br>1–2 x 1–2<br>1–21 x 1–6<br>1–13 x 1–13<br>1–4 x 1–9<br>2–21 x 1<br>3–9 x 3–9 | `^`<br>`:`<br>`=`<br>`_`<br>`]`<br>`\|`<br>`(` |
 
 ## Room by room
 
@@ -219,14 +219,14 @@ The rooms are drawn as text in the [src/rooms](src/rooms) folder, one file per t
 ```js
 "Banquet Hall": `
   ##...##################
-  #....vvv.FFFFF.vvv#hEE#
-  #.................#.EE#
-  #....cccccccccccc.-...#
-  ....ctttttttttttt.-.w.#
-  ....ctttttttttttt.-.w.#
-  #....cccccccccccc.#...#
-  #.................+...#
-  #....bbb.ll@ll.bbb#qlz#
+  #....vvv.ll@ll.vvv#lhh#
+  #.................+..w#
+  #....cccccccccc..F#..w#
+  ....cttttttttttc.F#.EE#
+  ....cttttttttttc.F#.EE#
+  #....cccccccccc..F#..w#
+  #.................+..w#
+  #....vvv.ll@ll.vvv#lhh#
   ##...##################
 `,
 ```
@@ -240,7 +240,7 @@ The rooms are drawn as text in the [src/rooms](src/rooms) folder, one file per t
 - Use walls inside a room only to separate things, such as a cell with a door, a pantry or the stalls of a stable. A calm shape with good furniture is better than notches and niches. No part of the floor should be a slit 1 tile wide, and a space behind a door needs at least 2x2 tiles.
 - A room with one entrance is for the end of a hallway. Every theme needs some in all sizes up to 5x21, with the entrance on a short side and on a long side, and of a kind other than `gate`, `guard`, `link`, `hall` and `dining`.
 - Put the entrances of `guard`, `link`, `hall` and `dining` rooms where other rooms of the theme and size have one, best in the middle of a side. Then a better room can take the place of one that ends up at a dead end.
-- A room is either exactly symmetrical, with its walls, entrances, doors and columns, or clearly irregular, or a calm rectangle with side rooms. One that is only almost symmetrical looks like a mistake. The furniture can be symmetrical in a grand room, and less tidy where people live.
+- A room is either exactly symmetrical or clearly irregular. One that is only almost symmetrical looks like a mistake. Symmetrical means that the walls, entrances, doors, columns and all furniture are a mirror image, with the main object in the middle and the rest in pairs. In an irregular room, such as a cave or a home, at least half of everything has no mirror image.
 - Touching tiles with the same symbol are one piece of furniture when they form a rectangle, so leave a gap between two beds. Any other shape, such as a pond or a heap of gold, becomes several pieces. Only chairs, barrels and other pieces that are always a single tile can stand side by side. The corners of a rug, a dais or another flat piece have to be visible, and the rest of it can be below other pieces.
 - No furniture stands right in front of a door or an entrance, and all free floor is connected. The generator finds out by itself which way a piece faces: its back is at a wall, and a chair faces the table next to it.
 - Check that the plan still makes sense when it is turned and mirrored. An entrance that nothing leads to stays a wall, so the plan has to make sense without it.
